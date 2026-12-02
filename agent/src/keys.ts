@@ -1,6 +1,5 @@
 import { createHash, createPrivateKey, createPublicKey, sign, type KeyObject } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readKeyFile } from "./keyfiles.js";
 
 // PKCS#8 DER prefix for a raw 32-byte ed25519 seed.
 const PKCS8_ED25519_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
@@ -21,6 +20,6 @@ export function keyFromSeed(purpose: string, seed: Buffer): AgentKey {
 }
 
 export function loadAgentKey(keysDir: string, name: string): AgentKey {
-  const seed = Buffer.from(readFileSync(join(keysDir, `${name}.key`), "utf8").trim(), "base64");
+  const seed = Buffer.from(readKeyFile(keysDir, `${name}.key`).trim(), "base64");
   return keyFromSeed("agent", seed);
 }

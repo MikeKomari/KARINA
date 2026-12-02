@@ -1,5 +1,4 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readKeyFile } from "./keyfiles.js";
 
 /** scripted = offline simulated agent; live = call the hosted model; record = live + save; replay = saved, offline. */
 export type LlmMode = "scripted" | "live" | "record" | "replay";
@@ -65,5 +64,5 @@ export function loadConfig(): Config {
 }
 
 export function loadApiKeys(keysDir: string): Record<string, string> {
-  return JSON.parse(readFileSync(join(keysDir, "apikeys.json"), "utf8")) as Record<string, string>;
+  return JSON.parse(readKeyFile(keysDir, "apikeys.json")) as Record<string, string>;
 }

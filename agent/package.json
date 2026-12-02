@@ -16,6 +16,7 @@
     "eval": "node dist/eval/run.js"
   },
   "dependencies": {
+    "@vercel/functions": "^1.5.0",
     "pg": "^8.23.1"
   },
   "devDependencies": {
