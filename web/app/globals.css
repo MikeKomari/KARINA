@@ -1,0 +1,36 @@
+@import "tailwindcss";
+
+/* Plain first pass. Readable from the back of a room: 18px base, WCAG AA contrast,
+   status always carries a text label, never colour alone. A full redesign comes later. */
+:root {
+  --bg: #ffffff;
+  --fg: #111111;
+  --muted: #444444;
+  --line: #bbbbbb;
+  --ok: #0a5c2b;
+  --bad: #a1120c;
+  --warn: #7a4a00;
+}
+
+html { font-size: 18px; }
+body { background: var(--bg); color: var(--fg); font-family: system-ui, sans-serif; line-height: 1.5; }
+h1 { font-size: 1.6rem; font-weight: 700; }
+h2 { font-size: 1.25rem; font-weight: 700; margin-bottom: 0.5rem; }
+section { border: 1px solid var(--line); padding: 1rem; border-radius: 4px; }
+button { border: 2px solid var(--fg); padding: 0.35rem 0.8rem; border-radius: 4px; background: #f2f2f2; font-weight: 600; }
+button:disabled { opacity: 0.5; }
+button:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+textarea, select { border: 2px solid var(--muted); padding: 0.4rem; border-radius: 4px; width: 100%; }
+.ok { color: var(--ok); font-weight: 700; }
+.bad { color: var(--bad); font-weight: 700; }
+.warn { color: var(--warn); font-weight: 700; }
+.muted { color: var(--muted); }
+/* Secondary text: the brief's 16px floor, never smaller. */
+.note { font-size: 16px; }
+code { font-size: 16px; }
+code { overflow-wrap: anywhere; }
+main { overflow-wrap: anywhere; }
+.table-wrap { overflow-x: auto; }
+pre { white-space: pre-wrap; word-break: break-word; font-size: 16px; background: #f6f6f6; padding: 0.4rem; }
+table { width: 100%; border-collapse: collapse; }
+td, th { border-bottom: 1px solid var(--line); padding: 0.3rem; text-align: left; vertical-align: top; }
