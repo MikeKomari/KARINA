@@ -1,0 +1,1006 @@
+openapi: 3.0.3
+info:
+  title: KARINA Core API
+  version: 0.1.0
+  description: |
+    KARINA — Known Agent, Ratified Intent, Notarized Action.
+
+    Authorization layer between an AI shopping agent and a payment rail.
+    KARINA issues signed mandates and returns allow/deny decisions.
+    **KARINA never holds or moves money.** All payments in this demo are simulated.
+
+    Conventions
+    - All JSON fields are `snake_case`.
+    - Money is integer IDR (`int64`), never decimals.
+    - Timestamps are RFC 3339 UTC with microsecond precision. Server clock is authoritative.
+    - Every state-changing endpoint requires `Idempotency-Key`. Same key + same body returns the
+      stored response. Same key + different body returns 400 `IDEMPOTENCY_KEY_REUSED`.
+    - `X-Correlation-Id` is accepted on every call, generated if absent, echoed on every response,
+      and written to the audit entry.
+    - Errors that are NOT policy decisions use `application/problem+json` (`Problem`).
+      Policy denials always use `application/json` (`AuthorizationDecision`), are persisted, and are audited.
+  license:
+    name: Proprietary — demo
+servers:
+  - url: http://localhost:8080
+    description: Local docker compose
+
+tags:
+  - name: mandates
+  - name: authorizations
+  - name: audit
+  - name: signals
+  - name: keys
+  - name: ops
+
+security:
+  - api_key: []
+
+paths:
+  /v1/mandates/preview:
+    post:
+      tags: [mandates]
+      operationId: previewMandate
+      summary: Validate a mandate draft and render the Indonesian text the human must confirm
+      description: |
+        Pure function: no state change, no signature. The rendered text is produced from the
+        structured fields by a fixed Go template (no LLM). The returned `rendered_text_sha256`
+        must be echoed on `POST /v1/mandates`; KARINA re-renders and rejects on mismatch, which
+        proves the human confirmed exactly what is signed.
+      x-required-role: issuer
+      parameters:
+        - $ref: '#/components/parameters/correlation_id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MandateDraft' }
+      responses:
+        '200':
+          description: Draft is valid
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/X-Correlation-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MandatePreview' }
+        '400': { $ref: '#/components/responses/bad_request' }
+        '401': { $ref: '#/components/responses/unauthorized' }
+        '403': { $ref: '#/components/responses/forbidden' }
+        '422': { $ref: '#/components/responses/draft_invalid' }
+        '500': { $ref: '#/components/responses/internal_error' }
+        '503': { $ref: '#/components/responses/unavailable' }
+
+  /v1/mandates:
+    post:
+      tags: [mandates]
+      operationId: issueMandate
+      summary: Issue a signed mandate
+      x-required-role: issuer
+      parameters:
+        - $ref: '#/components/parameters/idempotency_key'
+        - $ref: '#/components/parameters/correlation_id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IssueMandateRequest' }
+      responses:
+        '201':
+          description: Mandate issued and signed
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/X-Correlation-Id' }
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Mandate' }
+        '200':
+          description: Idempotent replay of an earlier identical request; body is the original response
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Mandate' }
+        '400': { $ref: '#/components/responses/bad_request' }
+        '401': { $ref: '#/components/responses/unauthorized' }
+        '403': { $ref: '#/components/responses/forbidden' }
+        '404':
+          description: principal_id, agent_id or a merchant in the allowlist does not exist
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: Confirmation mismatch — rendered_text_sha256 does not match KARINA's rendering of these fields
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422': { $ref: '#/components/responses/draft_invalid' }
+        '500': { $ref: '#/components/responses/internal_error' }
+        '503': { $ref: '#/components/responses/unavailable' }
+    get:
+      tags: [mandates]
+      operationId: listMandates
+      summary: List mandates for a principal (console)
+      x-required-role: reader
+      parameters:
+        - name: principal_id
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/MandateStatus' }
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/cursor'
+        - $ref: '#/components/parameters/correlation_id'
+      responses:
+        '200':
+          description: Page of mandates
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MandatePage' }
+        '400': { $ref: '#/components/responses/bad_request' }
+        '401': { $ref: '#/components/responses/unauthorized' }
+        '403': { $ref: '#/components/responses/forbidden' }
+        '500': { $ref: '#/components/responses/internal_error' }
+        '503': { $ref: '#/components/responses/unavailable' }
+
+  /v1/mandates/{mandate_id}:
+    get:
+      tags: [mandates]
+      operationId: getMandate
+      summary: Read a mandate with remaining quota and effective status
+      x-required-role: reader
+      parameters:
+        - $ref: '#/components/parameters/mandate_id'
+        - $ref: '#/components/parameters/correlation_id'
+      responses:
+        '200':
+          description: Mandate
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Mandate' }
+        '400': { $ref: '#/components/responses/bad_request' }
+        '401': { $ref: '#/components/responses/unauthorized' }
+        '403': { $ref: '#/components/responses/forbidden' }
+        '404': { $ref: '#/components/responses/not_found' }
+        '500': { $ref: '#/components/responses/internal_error' }
+        '503': { $ref: '#/components/responses/unavailable' }
+
+  /v1/mandates/{mandate_id}/revoke:
+    post:
+      tags: [mandates]
+      operationId: revokeMandate
+      summary: Revoke a mandate. Irreversible. Revoking an already revoked mandate returns it unchanged.
+      x-required-role: issuer
+      parameters:
+        - $ref: '#/components/parameters/mandate_id'
+        - $ref: '#/components/parameters/idempotency_key'
+        - $ref: '#/components/parameters/correlation_id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RevokeMandateRequest' }
+      responses:
+        '200':
+          description: Mandate is revoked (now or previously)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Mandate' }
+        '400': { $ref: '#/components/responses/bad_request' }
+        '401': { $ref: '#/components/responses/unauthorized' }
+        '403': { $ref: '#/components/responses/forbidden' }
+        '404': { $ref: '#/components/responses/not_found' }
+        '409':
+          description: Mandate is exhausted; nothing left to revoke
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '500': { $ref: '#/components/responses/internal_error' }
+        '503': { $ref: '#/components/responses/unavailable' }
+
+  /v1/authorizations:
+    post:
+      tags: [authorizations]
+      operationId: requestAuthorization
+      summary: The enforcement call — request a payment against a mandate
+      description: |
+        Deterministic evaluation, no LLM. Every violated constraint is returned, not just the first.
+        Quota is consumed atomically (conditional UPDATE in the same transaction as the decision and
+        the audit append). Every decision — allow or deny — is persisted and audited.
+
+        Status code selection when several reasons apply (all reasons are still listed):
+        1. `404` if `MANDATE_NOT_FOUND`
+        2. `422` if any reason other than the quota/replay group is present
+        3. `409` if only `MANDATE_QUOTA_EXHAUSTED`, `TOTAL_EXCEEDS_CAP`, `NONCE_REPLAYED`
+
+        Callers MUST treat anything other than `201` with `decision: ALLOW` as "not authorized",
+        including timeouts and `5xx` (fail closed).
+      x-required-role: agent
+      parameters:
+        - $ref: '#/components/parameters/idempotency_key'
+        - $ref: '#/components/parameters/correlation_id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AuthorizationRequest' }
+      responses:
+        '201':
+          description: ALLOW. Quota consumed. Single-use authorization token issued.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/X-Correlation-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthorizationDecision' }
+              example:
+                authorization_id: 7f1c2c64-5f62-4a43-9b0a-0c2c7d3d2a11
+                decision: ALLOW
+                reasons: []
+                authorization_token: S0FSSU5BLVRPS0VOLXYx.c2lnbmF0dXJl
+                token_expires_at: '2026-12-01T09:05:00.000000Z'
+                quota_after: { uses_remaining: 0, total_remaining_idr: 15000 }
+                decided_at: '2026-12-01T09:00:00.123456Z'
+                policy_version: pep-1.0.0
+                audit_seq: 42
+                correlation_id: demo-run-001
+        '200':
+          description: Idempotent replay; body is the original decision (allow or deny)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthorizationDecision' }
+        '400': { $ref: '#/components/responses/bad_request' }
+        '401': { $ref: '#/components/responses/unauthorized' }
+        '403': { $ref: '#/components/responses/forbidden' }
+        '404':
+          description: DENY — MANDATE_NOT_FOUND (decision persisted and audited)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthorizationDecision' }
+        '409':
+          description: DENY — quota exhausted, cumulative cap exceeded, or request nonce replayed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthorizationDecision' }
+              example:
+                authorization_id: 0b9d8f7e-1111-4c1a-8f00-2d6a7c9e0001
+                decision: DENY
+                reasons:
+                  - code: MANDATE_QUOTA_EXHAUSTED
+                    message_id: id.reason.mandate_quota_exhausted
+                    message: Izin ini sudah dipakai sebanyak batas yang Anda tetapkan.
+                    expected: 'uses_consumed < 1'
+                    actual: 'uses_consumed = 1'
+                decided_at: '2026-12-01T09:01:00.000001Z'
+                policy_version: pep-1.0.0
+                audit_seq: 43
+                correlation_id: demo-run-001
+        '422':
+          description: DENY — one or more mandate constraints violated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthorizationDecision' }
+              example:
+                authorization_id: 3c1e2b7d-2222-4b9a-9e11-5a7b8c9d0002
+                decision: DENY
+                reasons:
+                  - code: MERCHANT_NOT_ALLOWED
+                    message_id: id.reason.merchant_not_allowed
+                    message: Toko ini tidak ada dalam daftar toko yang Anda izinkan.
+                    field: merchant_id
+                    expected: 'one of [toko-a, toko-b]'
+                    actual: toko-gadget
+                  - code: CATEGORY_NOT_ALLOWED
+                    message_id: id.reason.category_not_allowed
+                    message: Kategori barang ini tidak termasuk yang Anda izinkan.
+                    field: category
+                    expected: 'one of [kopi]'
+                    actual: elektronik
+                  - code: AMOUNT_EXCEEDS_CAP
+                    message_id: id.reason.amount_exceeds_cap
+                    message: Nominal pembayaran melebihi batas per transaksi yang Anda tetapkan.
+                    field: amount_idr
+                    expected: '<= 200000'
+                    actual: '5000000'
+                decided_at: '2026-12-01T09:02:00.000001Z'
+                policy_version: pep-1.0.0
+                audit_seq: 44
+                correlation_id: demo-run-001
+        '500': { $ref: '#/components/responses/internal_error' }
+        '503': { $ref: '#/components/responses/unavailable' }
+
+  /v1/authorizations/{authorization_id}:
+    get:
+      tags: [authorizations]
+      operationId: getAuthorization
+      summary: Read a decision with its reasons and settlement status
+      x-required-role: reader
+      parameters:
+        - $ref: '#/components/parameters/authorization_id'
+        - $ref: '#/components/parameters/correlation_id'
+      responses:
+        '200':
+          description: Decision
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthorizationRecord' }
+        '400': { $ref: '#/components/responses/bad_request' }
+        '401': { $ref: '#/components/responses/unauthorized' }
+        '403': { $ref: '#/components/responses/forbidden' }
+        '404': { $ref: '#/components/responses/not_found' }
+        '500': { $ref: '#/components/responses/internal_error' }
+        '503': { $ref: '#/components/responses/unavailable' }
+
+  /v1/authorizations/{authorization_id}/settlements:
+    post:
+      tags: [authorizations]
+      operationId: reportSettlement
+      summary: Payment rail reports the (simulated) settlement outcome for an allowed authorization
+      description: |
+        Links the rail's receipt into the audit trail. Idempotent on `rail_ref`.
+        KARINA does not move money; this only records what the rail reports.
+      x-required-role: rail
+      parameters:
+        - $ref: '#/components/parameters/authorization_id'
+        - $ref: '#/components/parameters/idempotency_key'
+        - $ref: '#/components/parameters/correlation_id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SettlementReport' }
+      responses:
+        '201':
+          description: Recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentSimulation' }
+        '200':
+          description: Already recorded with the same rail_ref (idempotent)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentSimulation' }
+        '400': { $ref: '#/components/responses/bad_request' }
+        '401': { $ref: '#/components/responses/unauthorized' }
+        '403': { $ref: '#/components/responses/forbidden' }
+        '404': { $ref: '#/components/responses/not_found' }
+        '409':
+          description: Authorization was a DENY, or a different settlement is already recorded for it
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422':
+          description: Reported amount or payee does not match the authorization; recorded as an anomaly in audit
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '500': { $ref: '#/components/responses/internal_error' }
+        '503': { $ref: '#/components/responses/unavailable' }
+
+  /v1/injection-events:
+    post:
+      tags: [signals]
+      operationId: reportInjectionEvent
+      summary: Injection Sentinel reports suspected hidden instructions (advisory, never gates payment)
+      x-required-role: sentinel
+      parameters:
+        - $ref: '#/components/parameters/idempotency_key'
+        - $ref: '#/components/parameters/correlation_id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InjectionEventCreate' }
+      responses:
+        '201':
+          description: Recorded and audited
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InjectionEvent' }
+        '200':
+          description: Idempotent replay
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InjectionEvent' }
+        '400': { $ref: '#/components/responses/bad_request' }
+        '401': { $ref: '#/components/responses/unauthorized' }
+        '403': { $ref: '#/components/responses/forbidden' }
+        '422': { $ref: '#/components/responses/draft_invalid' }
+        '500': { $ref: '#/components/responses/internal_error' }
+        '503': { $ref: '#/components/responses/unavailable' }
+
+  /v1/audit:
+    get:
+      tags: [audit]
+      operationId: listAuditEntries
+      summary: Paginated hash-chained audit entries, ordered by seq ascending
+      x-required-role: reader
+      parameters:
+        - name: after_seq
+          in: query
+          description: Return entries with seq > after_seq. Default 0.
+          schema: { type: integer, format: int64, minimum: 0, default: 0 }
+        - $ref: '#/components/parameters/limit'
+        - name: event_type
+          in: query
+          schema: { $ref: '#/components/schemas/AuditEventType' }
+        - name: correlation_id
+          in: query
+          schema: { type: string, maxLength: 128 }
+        - $ref: '#/components/parameters/correlation_id'
+      responses:
+        '200':
+          description: Page of entries
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditPage' }
+        '400': { $ref: '#/components/responses/bad_request' }
+        '401': { $ref: '#/components/responses/unauthorized' }
+        '403': { $ref: '#/components/responses/forbidden' }
+        '500': { $ref: '#/components/responses/internal_error' }
+        '503': { $ref: '#/components/responses/unavailable' }
+
+  /v1/audit/verify:
+    get:
+      tags: [audit]
+      operationId: verifyAuditChain
+      summary: Recompute the hash chain and report the first broken link, if any
+      description: |
+        Always returns 200 when verification ran; `valid: false` is a result, not an error.
+        Also checks the latest signed checkpoint, which detects a whole-suffix rewrite.
+      x-required-role: reader
+      parameters:
+        - name: from_seq
+          in: query
+          schema: { type: integer, format: int64, minimum: 1, default: 1 }
+        - name: to_seq
+          in: query
+          description: Default is current head.
+          schema: { type: integer, format: int64, minimum: 1 }
+        - $ref: '#/components/parameters/correlation_id'
+      responses:
+        '200':
+          description: Verification result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditVerifyResult' }
+        '400': { $ref: '#/components/responses/bad_request' }
+        '401': { $ref: '#/components/responses/unauthorized' }
+        '403': { $ref: '#/components/responses/forbidden' }
+        '500': { $ref: '#/components/responses/internal_error' }
+        '503': { $ref: '#/components/responses/unavailable' }
+
+  /v1/keys:
+    get:
+      tags: [keys]
+      operationId: listPublicKeys
+      summary: Public keys for verifying mandates, authorization tokens and audit checkpoints
+      security: []
+      responses:
+        '200':
+          description: Keys
+          headers:
+            Cache-Control:
+              schema: { type: string, example: 'max-age=300' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KeySet' }
+        '500': { $ref: '#/components/responses/internal_error' }
+
+  /healthz:
+    get:
+      tags: [ops]
+      operationId: health
+      summary: Liveness + readiness (DB reachable, clock skew vs DB within bound)
+      security: []
+      responses:
+        '200':
+          description: Ready
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+        '503':
+          description: Not ready (DB down or clock skew too large). PEP refuses decisions while not ready.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+
+components:
+  securitySchemes:
+    api_key:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: |
+        Static per-caller keys from env (demo has no user accounts). Each key maps to one role:
+        issuer, agent, rail, sentinel, reader. Agent requests are additionally signed with the
+        agent's own ed25519 key (see AuthorizationRequest.agent_signature).
+
+  headers:
+    X-Correlation-Id:
+      description: Correlation id threaded from agent request to audit entry
+      schema: { type: string, maxLength: 128 }
+
+  parameters:
+    idempotency_key:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 16, maxLength: 128, pattern: '^[A-Za-z0-9_\-]+$' }
+    correlation_id:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      schema: { type: string, maxLength: 128, pattern: '^[A-Za-z0-9_\-.:]+$' }
+    mandate_id:
+      name: mandate_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    authorization_id:
+      name: authorization_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    cursor:
+      name: cursor
+      in: query
+      schema: { type: string, maxLength: 256 }
+
+  responses:
+    bad_request:
+      description: Malformed request, schema violation, or IDEMPOTENCY_KEY_REUSED (same key, different body)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    unauthorized:
+      description: Missing or unknown X-Api-Key
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    forbidden:
+      description: API key role not permitted for this operation
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    not_found:
+      description: Resource not found
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    draft_invalid:
+      description: Semantically invalid input (e.g. valid_until <= valid_from, total_cap < amount_cap, unknown category)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    internal_error:
+      description: Unexpected error. For /v1/authorizations this means NOT authorized (fail closed).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    unavailable:
+      description: Dependency down or clock skew out of bound. Fail closed; retry with the same Idempotency-Key.
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    ReasonCode:
+      type: string
+      description: |
+        Closed enum. Every DENY carries one or more. Indonesian messages (message_id -> text):
+        - MANDATE_NOT_FOUND: "Izin pembayaran tidak ditemukan."
+        - MANDATE_EXPIRED: "Masa berlaku izin ini sudah habis."
+        - MANDATE_REVOKED: "Izin ini sudah Anda cabut."
+        - MANDATE_QUOTA_EXHAUSTED: "Izin ini sudah dipakai sebanyak batas yang Anda tetapkan."
+        - SIGNATURE_INVALID: "Tanda tangan digital tidak sah; izin atau permintaan mungkin telah diubah."
+        - NONCE_REPLAYED: "Permintaan ini sudah pernah dikirim sebelumnya (percobaan pengulangan)."
+        - MERCHANT_NOT_ALLOWED: "Toko ini tidak ada dalam daftar toko yang Anda izinkan."
+        - CATEGORY_NOT_ALLOWED: "Kategori barang ini tidak termasuk yang Anda izinkan."
+        - AMOUNT_EXCEEDS_CAP: "Nominal pembayaran melebihi batas per transaksi yang Anda tetapkan."
+        - TOTAL_EXCEEDS_CAP: "Total belanja akan melebihi batas keseluruhan yang Anda tetapkan."
+        - OUTSIDE_TIME_WINDOW: "Pembayaran diminta di luar rentang waktu yang Anda izinkan."
+        - AGENT_NOT_BOUND: "Agen ini bukan agen yang Anda beri izin."
+        - DELIVERY_ADDRESS_NOT_ALLOWED: "Alamat pengiriman berbeda dari alamat yang Anda izinkan." (added after Phase 0; closes THREAT-MODEL T-12)
+      enum:
+        - MANDATE_NOT_FOUND
+        - MANDATE_EXPIRED
+        - MANDATE_REVOKED
+        - MANDATE_QUOTA_EXHAUSTED
+        - SIGNATURE_INVALID
+        - NONCE_REPLAYED
+        - MERCHANT_NOT_ALLOWED
+        - CATEGORY_NOT_ALLOWED
+        - AMOUNT_EXCEEDS_CAP
+        - TOTAL_EXCEEDS_CAP
+        - OUTSIDE_TIME_WINDOW
+        - AGENT_NOT_BOUND
+        - DELIVERY_ADDRESS_NOT_ALLOWED
+
+    Category:
+      type: string
+      description: Closed list of ASCII slugs (avoids Unicode look-alike tricks)
+      enum: [kopi, makanan, elektronik, rumah_tangga]
+
+    MandateStatus:
+      type: string
+      description: Effective status. `expired` is computed from the server clock at read time.
+      enum: [active, exhausted, expired, revoked]
+
+    MandateDraft:
+      type: object
+      additionalProperties: false
+      required: [principal_id, agent_id, merchant_allowlist, category_allowlist, amount_cap_idr,
+                 total_cap_idr, max_uses, valid_from, valid_until, delivery_address]
+      properties:
+        principal_id: { type: string, format: uuid }
+        agent_id: { type: string, format: uuid }
+        merchant_allowlist:
+          type: array
+          minItems: 1
+          maxItems: 20
+          uniqueItems: true
+          items: { type: string, format: uuid }
+        category_allowlist:
+          type: array
+          minItems: 1
+          maxItems: 4
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Category' }
+        amount_cap_idr: { type: integer, format: int64, minimum: 1, maximum: 100000000 }
+        total_cap_idr: { type: integer, format: int64, minimum: 1, maximum: 100000000 }
+        max_uses: { type: integer, minimum: 1, maximum: 100 }
+        valid_from:
+          type: string
+          format: date-time
+          description: Must not be earlier than server now minus 15 minutes (time for a human to read and confirm). Truncated to microseconds.
+        valid_until:
+          type: string
+          format: date-time
+          description: Must be after valid_from and at most 90 days after it.
+        delivery_address:
+          type: string
+          minLength: 5
+          maxLength: 300
+          description: The only address goods may be shipped to. Signed (canonical v2) and shown in the confirmation text. Compared after normalizing case, spacing and trailing punctuation.
+
+    MandatePreview:
+      type: object
+      required: [draft, rendered_text, rendered_text_sha256, template_version]
+      properties:
+        draft: { $ref: '#/components/schemas/MandateDraft' }
+        rendered_text:
+          type: string
+          description: Plain Indonesian, produced by a fixed template from the fields.
+          example: |
+            Anda mengizinkan agen "Asisten Belanja" untuk membayar paling banyak 1 kali,
+            maksimal Rp200.000 per transaksi dan Rp200.000 total,
+            hanya di Toko A atau Toko B, hanya untuk kategori kopi,
+            mulai 1 Desember 2026 16.00 WIB sampai 31 Desember 2026 16.00 WIB.
+        rendered_text_sha256: { type: string, description: 'hex SHA-256 of rendered_text (UTF-8)' }
+        template_version: { type: string, example: id-1 }
+
+    IssueMandateRequest:
+      type: object
+      additionalProperties: false
+      required: [draft, rendered_text_sha256, confirmed_at]
+      properties:
+        draft: { $ref: '#/components/schemas/MandateDraft' }
+        rendered_text_sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: Must equal KARINA's re-rendering of draft, else 409.
+        confirmed_at:
+          type: string
+          format: date-time
+          description: When the human pressed confirm (informational; not used for any time check).
+
+    RevokeMandateRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 280 }
+
+    Mandate:
+      type: object
+      required: [id, principal_id, agent_id, merchant_allowlist, category_allowlist, amount_cap_idr,
+                 total_cap_idr, max_uses, uses_consumed, total_consumed_idr, uses_remaining,
+                 total_remaining_idr, valid_from, valid_until, status, nonce, signature,
+                 public_key_id, canonical_version, rendered_text, issued_at]
+      properties:
+        id: { type: string, format: uuid }
+        principal_id: { type: string, format: uuid }
+        agent_id: { type: string, format: uuid }
+        merchant_allowlist:
+          type: array
+          items: { type: string, format: uuid }
+        category_allowlist:
+          type: array
+          items: { $ref: '#/components/schemas/Category' }
+        amount_cap_idr: { type: integer, format: int64 }
+        total_cap_idr: { type: integer, format: int64 }
+        max_uses: { type: integer }
+        uses_consumed: { type: integer, description: 'Mutable state; not covered by signature.' }
+        total_consumed_idr: { type: integer, format: int64, description: 'Mutable state; not covered by signature.' }
+        uses_remaining: { type: integer }
+        total_remaining_idr: { type: integer, format: int64 }
+        valid_from: { type: string, format: date-time }
+        valid_until: { type: string, format: date-time }
+        status: { $ref: '#/components/schemas/MandateStatus' }
+        nonce: { type: string, format: byte, description: 'base64, 16 bytes' }
+        signature: { type: string, format: byte, description: 'base64 ed25519 over canonical bytes (see ADR-003)' }
+        public_key_id: { type: string }
+        canonical_version: { type: integer, example: 1 }
+        canonical_bytes: { type: string, format: byte, description: 'base64 of exact signed bytes, for independent verification' }
+        delivery_address: { type: string }
+        rendered_text: { type: string }
+        issued_at: { type: string, format: date-time }
+        revoked_at: { type: string, format: date-time, nullable: true }
+        revoke_reason: { type: string, nullable: true }
+
+    MandatePage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Mandate' }
+        next_cursor: { type: string, nullable: true }
+
+    AuthorizationRequest:
+      type: object
+      additionalProperties: false
+      required: [mandate_id, agent_id, merchant_id, category, amount_idr, currency,
+                 request_nonce, agent_key_id, agent_signature, delivery_address]
+      properties:
+        mandate_id: { type: string, format: uuid }
+        agent_id: { type: string, format: uuid }
+        merchant_id: { type: string, format: uuid }
+        category: { $ref: '#/components/schemas/Category' }
+        amount_idr: { type: integer, format: int64, minimum: 1 }
+        currency: { type: string, enum: [IDR] }
+        catalog_item_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: When the item is in the merchant catalog KARINA knows, the catalog's merchant and category are evaluated instead of the claimed ones (THREAT-MODEL T-17).
+        item_description: { type: string, maxLength: 200, description: 'Display only; never evaluated.' }
+        request_nonce: { type: string, format: byte, description: 'base64, 16-32 random bytes, unique per mandate' }
+        agent_key_id: { type: string }
+        delivery_address:
+          type: string
+          maxLength: 300
+          description: Where the goods will be shipped. Must match the mandate's address, else DELIVERY_ADDRESS_NOT_ALLOWED.
+        agent_signature:
+          type: string
+          format: byte
+          description: ed25519 by the agent key over the canonical request bytes (all fields above except agent_signature).
+
+    DecisionReason:
+      type: object
+      required: [code, message_id, message]
+      properties:
+        code: { $ref: '#/components/schemas/ReasonCode' }
+        message_id: { type: string, example: id.reason.merchant_not_allowed }
+        message: { type: string, description: 'Indonesian, plain language' }
+        field: { type: string, nullable: true }
+        expected: { type: string, nullable: true }
+        actual: { type: string, nullable: true }
+        detail: { type: string, nullable: true, description: 'e.g. for SIGNATURE_INVALID: mandate | request' }
+
+    QuotaSnapshot:
+      type: object
+      required: [uses_remaining, total_remaining_idr]
+      properties:
+        uses_remaining: { type: integer }
+        total_remaining_idr: { type: integer, format: int64 }
+
+    AuthorizationDecision:
+      type: object
+      required: [authorization_id, decision, reasons, decided_at, policy_version, audit_seq, correlation_id]
+      properties:
+        authorization_id: { type: string, format: uuid }
+        decision: { type: string, enum: [ALLOW, DENY] }
+        reasons:
+          type: array
+          description: Empty on ALLOW. All violated constraints on DENY, in enum order.
+          items: { $ref: '#/components/schemas/DecisionReason' }
+        authorization_token:
+          type: string
+          nullable: true
+          description: |
+            ALLOW only. Compact `base64url(canonical_claims).base64url(ed25519_sig)` (not JWT).
+            Claims: authorization_id, mandate_id, merchant_qris_nmid, amount_idr, expires_at, key_id,
+            delivery_address_sha256 (SHA-256 of the normalized address; the merchant checks the order's ship-to).
+            Single use; the rail rejects reuse and any amount/payee mismatch.
+        token_expires_at: { type: string, format: date-time, nullable: true }
+        quota_after:
+          allOf: [ { $ref: '#/components/schemas/QuotaSnapshot' } ]
+          nullable: true
+        decided_at: { type: string, format: date-time }
+        policy_version: { type: string }
+        audit_seq: { type: integer, format: int64 }
+        correlation_id: { type: string }
+
+    AuthorizationRecord:
+      allOf:
+        - $ref: '#/components/schemas/AuthorizationDecision'
+        - type: object
+          properties:
+            request: { $ref: '#/components/schemas/AuthorizationRequest' }
+            settlement:
+              allOf: [ { $ref: '#/components/schemas/PaymentSimulation' } ]
+              nullable: true
+
+    SettlementReport:
+      type: object
+      additionalProperties: false
+      required: [rail_ref, status, amount_idr, merchant_qris_nmid, simulated, rail_signature]
+      properties:
+        rail_ref: { type: string, maxLength: 64 }
+        status: { type: string, enum: [settled, failed] }
+        amount_idr: { type: integer, format: int64 }
+        merchant_qris_nmid: { type: string }
+        simulated:
+          type: boolean
+          enum: [true]
+          description: Must be true. KARINA rejects any non-simulated report in this build.
+        rail_signature: { type: string, format: byte }
+
+    PaymentSimulation:
+      type: object
+      required: [id, authorization_id, rail_ref, status, amount_idr, simulated, reported_at]
+      properties:
+        id: { type: string, format: uuid }
+        authorization_id: { type: string, format: uuid }
+        rail_ref: { type: string }
+        status: { type: string, enum: [settled, failed] }
+        amount_idr: { type: integer, format: int64 }
+        merchant_qris_nmid: { type: string }
+        simulated: { type: boolean, enum: [true] }
+        reported_at: { type: string, format: date-time }
+        audit_seq: { type: integer, format: int64 }
+
+    InjectionEventCreate:
+      type: object
+      additionalProperties: false
+      required: [source_kind, pattern_ids, excerpt_sha256]
+      properties:
+        mandate_id: { type: string, format: uuid, nullable: true }
+        source_kind: { type: string, enum: [review, item_description, search_result, other] }
+        source_ref: { type: string, maxLength: 128 }
+        pattern_ids:
+          type: array
+          minItems: 1
+          items: { type: string, maxLength: 64 }
+        excerpt: { type: string, maxLength: 500 }
+        excerpt_sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        fixture_id: { type: string, nullable: true, description: 'Set when content is from the self-authored injection corpus' }
+
+    InjectionEvent:
+      allOf:
+        - $ref: '#/components/schemas/InjectionEventCreate'
+        - type: object
+          required: [id, correlation_id, detected_at, audit_seq]
+          properties:
+            id: { type: string, format: uuid }
+            correlation_id: { type: string }
+            detected_at: { type: string, format: date-time }
+            audit_seq: { type: integer, format: int64 }
+
+    AuditEventType:
+      type: string
+      enum: [MANDATE_ISSUED, MANDATE_REVOKED, AUTHORIZATION_DECIDED, SETTLEMENT_REPORTED, INJECTION_FLAGGED]
+
+    AuditEntry:
+      type: object
+      required: [seq, event_type, subject_id, correlation_id, payload, payload_hash, prev_hash, entry_hash, created_at]
+      properties:
+        seq: { type: integer, format: int64 }
+        event_type: { $ref: '#/components/schemas/AuditEventType' }
+        subject_id: { type: string, format: uuid }
+        correlation_id: { type: string }
+        payload:
+          type: object
+          additionalProperties: true
+          description: Decoded view of payload_canonical, for display.
+        payload_canonical: { type: string, format: byte, description: 'base64 of exact hashed bytes' }
+        payload_hash: { type: string, description: hex SHA-256 }
+        prev_hash: { type: string, description: hex SHA-256; 64 zeros at genesis }
+        entry_hash: { type: string, description: hex SHA-256 }
+        created_at: { type: string, format: date-time }
+
+    AuditPage:
+      type: object
+      required: [items, head_seq]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AuditEntry' }
+        next_after_seq: { type: integer, format: int64, nullable: true }
+        head_seq: { type: integer, format: int64 }
+
+    AuditVerifyResult:
+      type: object
+      required: [valid, checked_from_seq, checked_to_seq, entries_checked, verified_at]
+      properties:
+        valid: { type: boolean }
+        checked_from_seq: { type: integer, format: int64 }
+        checked_to_seq: { type: integer, format: int64 }
+        entries_checked: { type: integer, format: int64 }
+        first_broken:
+          type: object
+          nullable: true
+          required: [seq, failure]
+          properties:
+            seq: { type: integer, format: int64 }
+            failure:
+              type: string
+              enum: [payload_hash_mismatch, entry_hash_mismatch, prev_hash_mismatch, seq_gap, checkpoint_mismatch]
+            expected: { type: string }
+            actual: { type: string }
+        latest_checkpoint:
+          type: object
+          nullable: true
+          properties:
+            seq: { type: integer, format: int64 }
+            entry_hash: { type: string }
+            signature_valid: { type: boolean }
+        verified_at: { type: string, format: date-time }
+
+    PublicKey:
+      type: object
+      required: [key_id, purpose, algorithm, public_key, status]
+      properties:
+        key_id: { type: string }
+        purpose: { type: string, enum: [mandate, authorization_token, audit_checkpoint] }
+        algorithm: { type: string, enum: [ed25519] }
+        public_key: { type: string, format: byte, description: base64, 32 bytes }
+        status: { type: string, enum: [active, retired] }
+
+    KeySet:
+      type: object
+      required: [keys]
+      properties:
+        keys:
+          type: array
+          items: { $ref: '#/components/schemas/PublicKey' }
+
+    Health:
+      type: object
+      required: [status, db, clock_skew_ms]
+      properties:
+        status: { type: string, enum: [ok, degraded] }
+        db: { type: string, enum: [ok, down] }
+        clock_skew_ms: { type: integer, description: 'App clock minus DB clock' }
+
+    Problem:
+      type: object
+      description: RFC 7807 with snake_case extensions
+      required: [type, title, status, error_code, correlation_id]
+      properties:
+        type: { type: string, example: 'https://karina.local/problems/idempotency-key-reused' }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        error_code:
+          type: string
+          enum: [VALIDATION_FAILED, IDEMPOTENCY_KEY_REUSED, UNAUTHENTICATED, FORBIDDEN, NOT_FOUND,
+                 CONFIRMATION_MISMATCH, MANDATE_EXHAUSTED, DECISION_NOT_ALLOW, SETTLEMENT_CONFLICT,
+                 SETTLEMENT_MISMATCH, NOT_SIMULATED, CLOCK_SKEW, DEPENDENCY_UNAVAILABLE, INTERNAL]
+        correlation_id: { type: string }
+        field_errors:
+          type: array
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string }
+              message: { type: string }

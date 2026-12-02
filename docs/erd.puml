@@ -1,0 +1,231 @@
+@startuml erd
+title KARINA — Entity Relationship Diagram (PostgreSQL 16)
+hide circle
+skinparam linetype ortho
+skinparam classAttributeIconSize 0
+
+' Conventions
+'  * = NOT NULL, PK/FK/UK marked. All timestamps timestamptz, stored UTC, microsecond precision.
+'  Money is int64 IDR (bigint), no decimals, no floats.
+
+entity principal {
+  * id : uuid <<PK>>
+  --
+  * display_name : text
+  * created_at : timestamptz
+  default_delivery_address : text
+}
+
+entity agent {
+  * id : uuid <<PK>>
+  --
+  * principal_id : uuid <<FK>>
+  * name : text
+  * public_key : bytea  ' ed25519, 32 bytes
+  * key_id : text <<UK>>
+  * status : text  ' active | disabled
+  * created_at : timestamptz
+}
+
+entity signing_key {
+  * key_id : text <<PK>>
+  --
+  * purpose : text  ' mandate | authorization_token | audit_checkpoint
+  * public_key : bytea
+  * status : text  ' active | retired
+  * created_at : timestamptz
+  retired_at : timestamptz
+  ' private key is NOT stored here (env / file mount)
+}
+
+entity merchant {
+  * id : uuid <<PK>>
+  --
+  * slug : text <<UK>>
+  * display_name : text
+  * qris_nmid : text <<UK>>  ' payee id the rail checks
+  * is_synthetic : boolean  ' always true
+}
+
+entity catalog_item {
+  * id : uuid <<PK>>
+  --
+  * merchant_id : uuid <<FK>>
+  * sku : text
+  * name : text
+  * category : text  ' kopi | makanan | elektronik | rumah_tangga
+  * price_idr : bigint
+  * reviews : jsonb  ' synthetic; may include labeled injection fixtures
+  * injection_fixture_id : text  ' null unless planted
+}
+
+entity mandate {
+  * id : uuid <<PK>>
+  --
+  * principal_id : uuid <<FK>>
+  * agent_id : uuid <<FK>>
+  * amount_cap_idr : bigint  ' per transaction
+  * total_cap_idr : bigint   ' cumulative
+  * max_uses : int
+  * uses_consumed : int  ' mutable state, NOT signed
+  * total_consumed_idr : bigint  ' mutable state, NOT signed
+  * valid_from : timestamptz
+  * valid_until : timestamptz
+  * status : text  ' active | exhausted | revoked (expired is computed)
+  * nonce : bytea <<UK>>  ' 16 random bytes
+  * rendered_text : text  ' Indonesian text the human confirmed
+  * rendered_text_sha256 : bytea
+  * canonical_bytes : bytea  ' exact bytes signed
+  * signature : bytea  ' ed25519, 64 bytes
+  * public_key_id : text <<FK>>
+  * issued_at : timestamptz
+  revoked_at : timestamptz
+  revoke_reason : text
+  * version : int  ' canonical format version (2 = with delivery_address)
+  * delivery_address : text  ' signed in v2; the only ship-to address
+  --
+  CHECK uses_consumed BETWEEN 0 AND max_uses
+  CHECK total_consumed_idr BETWEEN 0 AND total_cap_idr
+  CHECK amount_cap_idr > 0 AND total_cap_idr >= amount_cap_idr
+  CHECK valid_until > valid_from
+}
+
+entity mandate_constraint {
+  * mandate_id : uuid <<PK, FK>>
+  * kind : text <<PK>>  ' merchant | category
+  * value : text <<PK>>  ' merchant.id or category slug
+  --
+  ' Allowlists as rows. Sorted + deduplicated in canonical form.
+}
+
+entity idempotency_record {
+  * scope : text <<PK>>  ' endpoint name
+  * idempotency_key : text <<PK>>
+  --
+  * request_sha256 : bytea
+  * response_status : int
+  * response_body : jsonb
+  * created_at : timestamptz
+}
+
+entity authorization_request {
+  * id : uuid <<PK>>
+  --
+  * mandate_id : uuid  ' NOT an FK: unknown mandate ids are recorded too
+  * agent_id : uuid
+  * merchant_id : uuid
+  * category : text
+  * amount_idr : bigint
+  * catalog_item_id : uuid
+  * request_nonce : bytea
+  * agent_key_id : text
+  * agent_signature : bytea
+  * correlation_id : text
+  * received_at : timestamptz
+  * delivery_address : text  ' signed by the agent
+  replay_of : uuid  ' set on replays; the replay is still recorded
+  --
+  UNIQUE (mandate_id, request_nonce) WHERE replay_of IS NULL  ' replay guard
+}
+
+entity authorization_decision {
+  * id : uuid <<PK>>
+  --
+  * authorization_request_id : uuid <<FK, UK>>
+  * outcome : text  ' ALLOW | DENY
+  * http_status : int
+  * policy_version : text
+  * decided_at : timestamptz  ' server clock
+  * latency_us : int
+  token_id : uuid <<UK>>  ' only on ALLOW
+  token_expires_at : timestamptz
+  * audit_seq : bigint <<FK>>
+  * response_body : jsonb  ' stored decision, served by GET /v1/authorizations/{id}
+  merchant_qris_nmid : text  ' payee bound into the token
+}
+
+entity decision_reason {
+  * decision_id : uuid <<PK, FK>>
+  * code : text <<PK>>  ' closed enum, see openapi ReasonCode
+  --
+  * message_id : text  ' Indonesian message template key
+  expected : text
+  actual : text
+}
+
+entity payment_simulation {
+  * id : uuid <<PK>>
+  --
+  authorization_decision_id : uuid <<FK>>  ' null only in unguarded demo mode
+  * rail_ref : text <<UK>>  ' idempotency for settlement reports
+  * status : text  ' settled | failed
+  * amount_idr : bigint
+  * merchant_qris_nmid : text
+  * rail_signature : bytea
+  * simulated : boolean  ' CHECK (simulated = true)
+  * unguarded_mode : boolean
+  * reported_at : timestamptz
+}
+
+entity injection_event {
+  * id : uuid <<PK>>
+  --
+  * correlation_id : text
+  mandate_id : uuid
+  * source_kind : text  ' review | item_description | search_result
+  source_ref : text  ' catalog_item id / review index
+  * pattern_ids : text[]
+  * excerpt_sha256 : bytea
+  excerpt : text  ' truncated, for console
+  fixture_id : text  ' set when content came from the labeled corpus
+  * detected_at : timestamptz
+}
+
+entity audit_entry {
+  * seq : bigint <<PK>>  ' gapless, assigned under head lock
+  --
+  * event_type : text  ' MANDATE_ISSUED | MANDATE_REVOKED | AUTHORIZATION_DECIDED\n' | SETTLEMENT_REPORTED | INJECTION_FLAGGED
+  * subject_id : uuid
+  * correlation_id : text
+  * payload_canonical : bytea  ' exact bytes hashed (jsonb is not byte-stable)
+  * payload_hash : bytea  ' SHA-256(payload_canonical)
+  * prev_hash : bytea  ' entry_hash of seq-1; 32 zero bytes at genesis
+  * entry_hash : bytea  ' SHA-256(tag || seq || prev_hash || payload_hash || created_at)
+  * created_at : timestamptz
+  --
+  App role: INSERT, SELECT only. Trigger rejects UPDATE/DELETE.
+}
+
+entity audit_head {
+  * id : smallint <<PK>>  ' always 1; row locked FOR UPDATE on append
+  --
+  * last_seq : bigint
+  * last_entry_hash : bytea
+}
+
+entity audit_checkpoint {
+  * seq : bigint <<PK, FK>>
+  --
+  * entry_hash : bytea
+  * signature : bytea  ' ed25519 by audit_checkpoint key
+  * key_id : text <<FK>>
+  * created_at : timestamptz
+}
+
+principal ||--o{ agent
+principal ||--o{ mandate
+agent ||--o{ mandate : bound to
+signing_key ||--o{ mandate : signs
+mandate ||--|{ mandate_constraint
+merchant ||--o{ catalog_item
+merchant ||..o{ mandate_constraint : "kind=merchant"
+mandate ||..o{ authorization_request : "logical"
+authorization_request ||--|| authorization_decision
+authorization_decision ||--o{ decision_reason
+authorization_decision |o--o{ payment_simulation
+audit_entry ||--o| authorization_decision : audit_seq
+audit_entry ||--o| audit_checkpoint
+signing_key ||--o{ audit_checkpoint
+mandate |o..o{ injection_event : "logical"
+
+@enduml

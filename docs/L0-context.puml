@@ -1,0 +1,27 @@
+@startuml L0-context
+' KARINA — Known Agent, Ratified Intent, Notarized Action
+' C4 Level 0 (System Context)
+!include <C4/C4_Context>
+
+LAYOUT_WITH_LEGEND()
+title KARINA — L0 System Context
+
+Person(owner, "Fund owner (Principal)", "The human whose money is spent. States intent in Indonesian and confirms the mandate.")
+Person(operator, "Risk operator", "Reviews decisions, blocked attempts, injection flags and audit-chain integrity.")
+
+System_Ext(agent, "AI shopping agent", "LLM-driven. Plans and shops on the owner's behalf. Untrusted: may be manipulated by content it reads.")
+System_Ext(merchant, "Merchant", "Sells goods. Catalog and reviews are untrusted input to the agent.")
+System_Ext(rail, "Payment rail (QRIS / bank transfer)", "Moves money. In this demo: a simulated QRIS endpoint. Never real money.")
+
+System(karina, "KARINA", "Authorization layer. Issues signed mandates, decides allow/deny on every payment request with deterministic code, keeps a hash-chained audit trail. Never holds or moves money.")
+
+Rel(owner, karina, "States intent, confirms mandate, revokes", "HTTPS / Console")
+Rel(agent, merchant, "Browses catalog, reads reviews", "HTTPS")
+Rel(agent, karina, "Requests payment authorization against a mandate", "HTTPS, signed request")
+Rel(karina, agent, "Allow + single-use authorization token, or Deny + reason codes")
+Rel(agent, rail, "Presents authorization token to pay", "HTTPS")
+Rel(rail, karina, "Verifies token (public key); reports settlement outcome", "HTTPS")
+Rel(rail, merchant, "Settles payment (simulated)")
+Rel(operator, karina, "Reads decisions, audit trail, verifies chain", "Console")
+
+@enduml

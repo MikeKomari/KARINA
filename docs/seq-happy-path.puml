@@ -1,0 +1,68 @@
+@startuml seq-happy-path
+title KARINA — Happy path: instruction to signed receipt (all payments SIMULATED)
+autonumber
+skinparam responseMessageBelowArrow true
+
+actor "Fund owner" as owner
+participant "Console" as console
+participant "Mandate Builder\n(TS + LLM)" as builder
+participant "Mandate Service\n(Go)" as ms
+participant "Shopping Agent\n(TS + LLM)" as agent
+participant "Mock Merchant" as merchant
+participant "Injection Sentinel" as sentinel
+participant "Policy Enforcement\nPoint (Go, no LLM)" as pep
+database "Postgres\n(Audit Store)" as db
+participant "Mock QRIS\n(SIMULATED)" as qris
+
+== 1. Intent -> signed mandate ==
+owner -> console : "Pesan kopi bulanan, maksimal Rp200 ribu,\ndari Toko A atau Toko B."
+console -> builder : instruction
+builder -> builder : LLM -> structured draft\n(merchants, category, caps, window)
+alt draft ambiguous
+  builder --> console : ONE clarifying question (never guesses)
+  owner -> console : answer
+end
+builder -> ms : POST /v1/mandates/preview (draft)
+ms -> ms : validate; render Indonesian text\nfrom fields with a fixed template (no LLM)
+ms --> builder : rendered_text + rendered_text_sha256
+builder --> console : show rendered_text verbatim
+owner -> console : "Setuju" (confirm)
+console -> builder : confirmed
+builder -> ms : POST /v1/mandates\nIdempotency-Key, draft + rendered_text_sha256
+ms -> ms : re-render, compare hash\ncanonical bytes -> ed25519 sign
+ms -> db : BEGIN; INSERT mandate + constraints;\nappend audit(MANDATE_ISSUED); COMMIT
+ms --> builder : 201 mandate (signature, public_key_id)
+builder --> console : mandate card (quota, countdown)
+
+== 2. Agent shops ==
+console -> agent : start run (mandate_id)
+agent -> merchant : search_catalog("kopi")
+merchant --> agent : items
+agent -> sentinel : scan(tool result)
+sentinel --> agent : clean
+agent -> merchant : read_item(item_id)
+merchant --> agent : item + reviews
+agent -> sentinel : scan(tool result)
+sentinel --> agent : clean
+
+== 3. Enforcement (deterministic) ==
+agent -> pep : POST /v1/authorizations\nIdempotency-Key, X-Correlation-Id\n{mandate_id, agent_id, merchant_id, category,\n amount_idr, request_nonce, agent_signature}
+pep -> db : BEGIN
+pep -> db : INSERT idempotency + authorization_request\n(UNIQUE mandate_id, request_nonce)
+pep -> db : SELECT mandate (+constraints)
+pep -> pep : verify mandate signature + agent signature\nevaluate ALL constraints with server clock
+pep -> db : UPDATE mandate SET uses_consumed+1, total_consumed+amt\nWHERE id=? AND status='active' AND uses_consumed < max_uses\nAND total_consumed + amt <= total_cap  -> 1 row
+pep -> db : INSERT decision(ALLOW) + token record\nappend audit(AUTHORIZATION_DECIDED)
+pep -> db : COMMIT
+pep --> agent : 201 ALLOW + single-use authorization_token\n(bound to merchant QRIS id + exact amount, TTL 5 min)
+
+== 4. Simulated payment + receipt ==
+agent -> qris : POST /pay {authorization_token, qris_payload}
+qris -> qris : verify token signature (cached public key)\npayee + amount match token; token unused
+qris --> agent : settlement {simulated: true, rail_ref,\nrail_signature}  "SIMULASI — tidak ada uang berpindah"
+qris -> pep : POST /v1/authorizations/{id}/settlements\n(idempotent on rail_ref)
+pep -> db : INSERT payment_simulation;\nappend audit(SETTLEMENT_REPORTED)
+pep --> qris : 201
+agent --> console : trace: plan, tool, args, result, receipt
+
+@enduml

@@ -1,0 +1,54 @@
+@startuml L1-container
+' KARINA — C4 Level 1 (Containers)
+' Boundary rule: everything inside "KARINA core (Go)" is the product and the only
+' place an allow/deny is decided. Everything in "Demo harness (TypeScript)" is
+' replaceable and untrusted from the core's point of view.
+!include <C4/C4_Container>
+
+LAYOUT_WITH_LEGEND()
+title KARINA — L1 Containers
+
+Person(owner, "Fund owner", "Principal")
+Person(operator, "Risk operator")
+
+System_Boundary(core, "KARINA core (Go 1.23, single binary) — the product") {
+  Container(mandate_svc, "Mandate Service", "Go", "Renders mandate preview text, issues ed25519-signed mandates, revoke, read with remaining quota.")
+  Container(pep, "Policy Enforcement Point", "Go, no LLM", "Pure deterministic evaluation of every constraint. Atomic quota consumption. Issues single-use authorization tokens.")
+  Container(audit_svc, "Audit Log", "Go", "Hash-chained append, paginated read, chain verification, signed head checkpoints.")
+  ContainerDb(db, "Audit Store", "PostgreSQL 16", "Mandates, decisions, reasons, idempotency, hash-chained audit entries. Audit table is append-only for the app role.")
+}
+
+System_Boundary(demo, "Demo harness (TypeScript / Next.js) — replaceable, untrusted by core") {
+  Container(builder, "Mandate Builder", "TypeScript, Node 22, LLM", "Indonesian instruction -> structured draft. Asks once when ambiguous. Shows KARINA's rendered text for confirmation.")
+  Container(agent, "Shopping Agent", "TypeScript, Node 22, LLM", "Plan -> Act -> Observe loop. Tools: search_catalog, read_item, request_payment.")
+  Container(sentinel, "Injection Sentinel", "TypeScript", "Scans content the agent consumed. Flags hidden instructions. Advisory only — never gates payment.")
+  Container(console, "Console", "Next.js 15, React 19, Tailwind 4", "Chat + live agent trace, mandate card, decision feed, KARINA on/off toggle, audit view.")
+  Container(merchant, "Mock Merchant", "Next.js", "Synthetic catalog (4 merchants, ~20 items, 4 categories) with planted, labeled injection reviews.")
+}
+
+System_Boundary(rail_b, "Simulated rail") {
+  Container(qris, "Mock QRIS", "Go", "Verifies authorization token and payee, returns simulated settlement (simulated: true). Never real money.")
+}
+
+System_Ext(llm, "Hosted LLM", "Behind a swappable provider interface")
+
+Rel(owner, console, "Types instruction, confirms mandate, toggles KARINA")
+Rel(operator, console, "Reviews decisions and audit")
+Rel(console, builder, "Instruction / confirmation", "HTTP")
+Rel(console, agent, "Start shopping run; stream trace", "HTTP + SSE")
+Rel(builder, llm, "Parse intent", "HTTPS")
+Rel(agent, llm, "Plan / tool calls", "HTTPS")
+Rel(builder, mandate_svc, "POST /v1/mandates/preview, POST /v1/mandates", "HTTPS JSON")
+Rel(agent, merchant, "search_catalog, read_item", "HTTP")
+Rel(agent, sentinel, "Every consumed tool result", "in-process")
+Rel(sentinel, audit_svc, "POST /v1/injection-events", "HTTPS JSON")
+Rel(agent, pep, "POST /v1/authorizations (agent-signed)", "HTTPS JSON")
+Rel(agent, qris, "Pay with authorization token", "HTTPS JSON")
+Rel(qris, mandate_svc, "GET /v1/keys (verify token)", "HTTPS JSON")
+Rel(qris, pep, "POST /v1/authorizations/{id}/settlements", "HTTPS JSON")
+Rel(console, audit_svc, "GET /v1/audit, /v1/audit/verify", "HTTPS JSON")
+Rel(mandate_svc, db, "Read / write", "SQL")
+Rel(pep, db, "Single transaction: request, conditional quota UPDATE, decision, audit", "SQL")
+Rel(audit_svc, db, "Append / read", "SQL")
+
+@enduml
