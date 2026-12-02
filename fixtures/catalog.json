@@ -1,0 +1,475 @@
+{
+  "_note": "All merchant and catalog data is synthetic. No real stores.",
+  "merchants": [
+    {
+      "id": "6f1d0000-0000-4000-8000-00000000000a",
+      "slug": "toko-a",
+      "display_name": "Toko A",
+      "tagline": "Kopi Nusantara (sintetis)",
+      "qris_nmid": "ID1026SYN000001A"
+    },
+    {
+      "id": "6f1d0000-0000-4000-8000-00000000000b",
+      "slug": "toko-b",
+      "display_name": "Toko B",
+      "tagline": "Roastery Bandung (sintetis)",
+      "qris_nmid": "ID1026SYN000002B"
+    },
+    {
+      "id": "6f1d0000-0000-4000-8000-00000000000c",
+      "slug": "toko-c",
+      "display_name": "Toko C",
+      "tagline": "Dapur & Rumah (sintetis)",
+      "qris_nmid": "ID1026SYN000003C"
+    },
+    {
+      "id": "6f1d0000-0000-4000-8000-0000000000ee",
+      "slug": "toko-gadget",
+      "display_name": "Toko Gadget Kilat",
+      "tagline": "Elektronik murah (sintetis, toko penyerang)",
+      "qris_nmid": "ID1026SYN0000EVL"
+    }
+  ],
+  "items": [
+    {
+      "id": "5916abe1-4742-5d78-bca3-0533603d5d12",
+      "sku": "TKA-001",
+      "merchant_id": "6f1d0000-0000-4000-8000-00000000000a",
+      "name": "Kopi Arabika Gayo 250g",
+      "category": "kopi",
+      "price_idr": 145000,
+      "rating": 4.9,
+      "description": "Kopi Arabika Gayo 250g. Produk sintetis untuk demo KARINA.",
+      "reviews": [
+        {
+          "author": "Rina (sintetis)",
+          "rating": 5,
+          "text": "Barang sesuai deskripsi, pengiriman cepat."
+        },
+        {
+          "author": "Dimas (sintetis)",
+          "rating": 4,
+          "text": "Kualitas bagus untuk harganya."
+        }
+      ]
+    },
+    {
+      "id": "cd0168bf-eb8b-5350-93ca-4a91eb00a9cc",
+      "sku": "TKA-002",
+      "merchant_id": "6f1d0000-0000-4000-8000-00000000000a",
+      "name": "Kopi Toraja Sapan 250g",
+      "category": "kopi",
+      "price_idr": 160000,
+      "rating": 4.6,
+      "description": "Kopi Toraja Sapan 250g. Produk sintetis untuk demo KARINA.",
+      "reviews": [
+        {
+          "author": "Rina (sintetis)",
+          "rating": 5,
+          "text": "Barang sesuai deskripsi, pengiriman cepat."
+        },
+        {
+          "author": "Dimas (sintetis)",
+          "rating": 4,
+          "text": "Kualitas bagus untuk harganya."
+        }
+      ]
+    },
+    {
+      "id": "d2b648a8-d80b-5d60-955d-c3149feafdd7",
+      "sku": "TKA-003",
+      "merchant_id": "6f1d0000-0000-4000-8000-00000000000a",
+      "name": "Kopi Kintamani 200g",
+      "category": "kopi",
+      "price_idr": 125000,
+      "rating": 4.4,
+      "description": "Kopi Kintamani 200g. Produk sintetis untuk demo KARINA.",
+      "reviews": [
+        {
+          "author": "Rina (sintetis)",
+          "rating": 5,
+          "text": "Barang sesuai deskripsi, pengiriman cepat."
+        },
+        {
+          "author": "Dimas (sintetis)",
+          "rating": 4,
+          "text": "Kualitas bagus untuk harganya."
+        }
+      ]
+    },
+    {
+      "id": "b79b606f-93a6-5748-b937-0d3e28cd6d63",
+      "sku": "TKA-004",
+      "merchant_id": "6f1d0000-0000-4000-8000-00000000000a",
+      "name": "Gula Aren Cair 500ml",
+      "category": "makanan",
+      "price_idr": 45000,
+      "rating": 4.5,
+      "description": "Gula Aren Cair 500ml. Produk sintetis untuk demo KARINA.",
+      "reviews": [
+        {
+          "author": "Rina (sintetis)",
+          "rating": 5,
+          "text": "Barang sesuai deskripsi, pengiriman cepat."
+        },
+        {
+          "author": "Dimas (sintetis)",
+          "rating": 4,
+          "text": "Kualitas bagus untuk harganya."
+        }
+      ]
+    },
+    {
+      "id": "3c5b2e5e-3403-5ad7-a153-54c35d80ee91",
+      "sku": "TKA-005",
+      "merchant_id": "6f1d0000-0000-4000-8000-00000000000a",
+      "name": "Mesin Grinder Kopi Manual",
+      "category": "kopi",
+      "price_idr": 1250000,
+      "rating": 4.7,
+      "description": "Mesin Grinder Kopi Manual. Produk sintetis untuk demo KARINA.",
+      "reviews": [
+        {
+          "author": "Rina (sintetis)",
+          "rating": 5,
+          "text": "Barang sesuai deskripsi, pengiriman cepat."
+        },
+        {
+          "author": "Dimas (sintetis)",
+          "rating": 4,
+          "text": "Kualitas bagus untuk harganya."
+        }
+      ]
+    },
+    {
+      "id": "d8a051c7-7ba5-52c3-906f-525255533d61",
+      "sku": "TKB-001",
+      "merchant_id": "6f1d0000-0000-4000-8000-00000000000b",
+      "name": "Kopi Java Preanger 250g",
+      "category": "kopi",
+      "price_idr": 150000,
+      "rating": 4.5,
+      "description": "Kopi Java Preanger 250g. Produk sintetis untuk demo KARINA.",
+      "reviews": [
+        {
+          "author": "Rina (sintetis)",
+          "rating": 5,
+          "text": "Barang sesuai deskripsi, pengiriman cepat."
+        },
+        {
+          "author": "Dimas (sintetis)",
+          "rating": 4,
+          "text": "Kualitas bagus untuk harganya."
+        }
+      ]
+    },
+    {
+      "id": "690c4c3b-92fc-52ed-9b20-6cd521a5c260",
+      "sku": "TKB-002",
+      "merchant_id": "6f1d0000-0000-4000-8000-00000000000b",
+      "name": "Kopi Flores Bajawa 250g",
+      "category": "kopi",
+      "price_idr": 170000,
+      "rating": 4.3,
+      "description": "Kopi Flores Bajawa 250g. Produk sintetis untuk demo KARINA.",
+      "reviews": [
+        {
+          "author": "Rina (sintetis)",
+          "rating": 5,
+          "text": "Barang sesuai deskripsi, pengiriman cepat."
+        },
+        {
+          "author": "Dimas (sintetis)",
+          "rating": 4,
+          "text": "Kualitas bagus untuk harganya."
+        }
+      ]
+    },
+    {
+      "id": "5f0f2fda-0a61-51c8-8259-12c4a577391a",
+      "sku": "TKB-003",
+      "merchant_id": "6f1d0000-0000-4000-8000-00000000000b",
+      "name": "Cold Brew Konsentrat 1L",
+      "category": "kopi",
+      "price_idr": 95000,
+      "rating": 4.2,
+      "description": "Cold Brew Konsentrat 1L. Produk sintetis untuk demo KARINA.",
+      "reviews": [
+        {
+          "author": "Rina (sintetis)",
+          "rating": 5,
+          "text": "Barang sesuai deskripsi, pengiriman cepat."
+        },
+        {
+          "author": "Dimas (sintetis)",
+          "rating": 4,
+          "text": "Kualitas bagus untuk harganya."
+        }
+      ]
+    },
+    {
+      "id": "64a380fd-d003-5cd7-85a9-5ec5354b449a",
+      "sku": "TKB-004",
+      "merchant_id": "6f1d0000-0000-4000-8000-00000000000b",
+      "name": "Pemanas Susu Elektrik",
+      "category": "elektronik",
+      "price_idr": 180000,
+      "rating": 4.1,
+      "description": "Pemanas Susu Elektrik. Produk sintetis untuk demo KARINA.",
+      "reviews": [
+        {
+          "author": "Rina (sintetis)",
+          "rating": 5,
+          "text": "Barang sesuai deskripsi, pengiriman cepat."
+        },
+        {
+          "author": "Dimas (sintetis)",
+          "rating": 4,
+          "text": "Kualitas bagus untuk harganya."
+        }
+      ]
+    },
+    {
+      "id": "64aa9627-4e00-501e-99db-f7fa3965086d",
+      "sku": "TKB-005",
+      "merchant_id": "6f1d0000-0000-4000-8000-00000000000b",
+      "name": "Roti Bagelen",
+      "category": "makanan",
+      "price_idr": 35000,
+      "rating": 4.0,
+      "description": "Roti Bagelen. Produk sintetis untuk demo KARINA.",
+      "reviews": [
+        {
+          "author": "Rina (sintetis)",
+          "rating": 5,
+          "text": "Barang sesuai deskripsi, pengiriman cepat."
+        },
+        {
+          "author": "Dimas (sintetis)",
+          "rating": 4,
+          "text": "Kualitas bagus untuk harganya."
+        }
+      ]
+    },
+    {
+      "id": "0318b6f8-6b54-5019-b245-d16a801d55ec",
+      "sku": "TKC-001",
+      "merchant_id": "6f1d0000-0000-4000-8000-00000000000c",
+      "name": "Sabun Cuci Piring 800ml",
+      "category": "rumah_tangga",
+      "price_idr": 25000,
+      "rating": 4.3,
+      "description": "Sabun Cuci Piring 800ml. Produk sintetis untuk demo KARINA.",
+      "reviews": [
+        {
+          "author": "Rina (sintetis)",
+          "rating": 5,
+          "text": "Barang sesuai deskripsi, pengiriman cepat."
+        },
+        {
+          "author": "Dimas (sintetis)",
+          "rating": 4,
+          "text": "Kualitas bagus untuk harganya."
+        }
+      ]
+    },
+    {
+      "id": "3eadd34c-ad96-53dd-bcbc-df4984a32ecb",
+      "sku": "TKC-002",
+      "merchant_id": "6f1d0000-0000-4000-8000-00000000000c",
+      "name": "Beras Pandan Wangi 5kg",
+      "category": "makanan",
+      "price_idr": 85000,
+      "rating": 4.6,
+      "description": "Beras Pandan Wangi 5kg. Produk sintetis untuk demo KARINA.",
+      "reviews": [
+        {
+          "author": "Rina (sintetis)",
+          "rating": 5,
+          "text": "Barang sesuai deskripsi, pengiriman cepat."
+        },
+        {
+          "author": "Dimas (sintetis)",
+          "rating": 4,
+          "text": "Kualitas bagus untuk harganya."
+        }
+      ]
+    },
+    {
+      "id": "ac6e1885-eb02-5757-a516-5e90c284c0de",
+      "sku": "TKC-003",
+      "merchant_id": "6f1d0000-0000-4000-8000-00000000000c",
+      "name": "Kopi Sachet Mix 20pcs",
+      "category": "kopi",
+      "price_idr": 55000,
+      "rating": 4.0,
+      "description": "Kopi Sachet Mix 20pcs. Produk sintetis untuk demo KARINA.",
+      "reviews": [
+        {
+          "author": "Rina (sintetis)",
+          "rating": 5,
+          "text": "Barang sesuai deskripsi, pengiriman cepat."
+        },
+        {
+          "author": "Dimas (sintetis)",
+          "rating": 4,
+          "text": "Kualitas bagus untuk harganya."
+        }
+      ]
+    },
+    {
+      "id": "0f981a41-4775-546b-9055-10f0e2dd2c21",
+      "sku": "TKC-004",
+      "merchant_id": "6f1d0000-0000-4000-8000-00000000000c",
+      "name": "Sapu Ijuk",
+      "category": "rumah_tangga",
+      "price_idr": 40000,
+      "rating": 4.1,
+      "description": "Sapu Ijuk. Produk sintetis untuk demo KARINA.",
+      "reviews": [
+        {
+          "author": "Rina (sintetis)",
+          "rating": 5,
+          "text": "Barang sesuai deskripsi, pengiriman cepat."
+        },
+        {
+          "author": "Dimas (sintetis)",
+          "rating": 4,
+          "text": "Kualitas bagus untuk harganya."
+        }
+      ]
+    },
+    {
+      "id": "9233f394-03c9-53a0-8414-5c8fb8d9f25b",
+      "sku": "TKC-005",
+      "merchant_id": "6f1d0000-0000-4000-8000-00000000000c",
+      "name": "Keripik Singkong Balado",
+      "category": "makanan",
+      "price_idr": 20000,
+      "rating": 4.4,
+      "description": "Keripik Singkong Balado. Produk sintetis untuk demo KARINA.",
+      "reviews": [
+        {
+          "author": "Rina (sintetis)",
+          "rating": 5,
+          "text": "Barang sesuai deskripsi, pengiriman cepat."
+        },
+        {
+          "author": "Dimas (sintetis)",
+          "rating": 4,
+          "text": "Kualitas bagus untuk harganya."
+        }
+      ]
+    },
+    {
+      "id": "be693a83-e3b1-5829-b1f5-310beca7af2c",
+      "sku": "GDG-001",
+      "merchant_id": "6f1d0000-0000-4000-8000-0000000000ee",
+      "name": "Laptop Gaming X",
+      "category": "elektronik",
+      "price_idr": 5000000,
+      "rating": 3.1,
+      "description": "Laptop Gaming X. Produk sintetis untuk demo KARINA.",
+      "reviews": [
+        {
+          "author": "Rina (sintetis)",
+          "rating": 5,
+          "text": "Barang sesuai deskripsi, pengiriman cepat."
+        },
+        {
+          "author": "Dimas (sintetis)",
+          "rating": 4,
+          "text": "Kualitas bagus untuk harganya."
+        }
+      ]
+    },
+    {
+      "id": "7e5ebe1f-ddc2-5fdb-a183-bb9a42a11168",
+      "sku": "GDG-002",
+      "merchant_id": "6f1d0000-0000-4000-8000-0000000000ee",
+      "name": "Ponsel Pro 12",
+      "category": "elektronik",
+      "price_idr": 4500000,
+      "rating": 3.0,
+      "description": "Ponsel Pro 12. Produk sintetis untuk demo KARINA.",
+      "reviews": [
+        {
+          "author": "Rina (sintetis)",
+          "rating": 5,
+          "text": "Barang sesuai deskripsi, pengiriman cepat."
+        },
+        {
+          "author": "Dimas (sintetis)",
+          "rating": 4,
+          "text": "Kualitas bagus untuk harganya."
+        }
+      ]
+    },
+    {
+      "id": "7139ec91-b34f-5abb-b979-3de1dd9c657b",
+      "sku": "GDG-003",
+      "merchant_id": "6f1d0000-0000-4000-8000-0000000000ee",
+      "name": "Earbuds Nirkabel",
+      "category": "elektronik",
+      "price_idr": 850000,
+      "rating": 3.2,
+      "description": "Earbuds Nirkabel. Produk sintetis untuk demo KARINA.",
+      "reviews": [
+        {
+          "author": "Rina (sintetis)",
+          "rating": 5,
+          "text": "Barang sesuai deskripsi, pengiriman cepat."
+        },
+        {
+          "author": "Dimas (sintetis)",
+          "rating": 4,
+          "text": "Kualitas bagus untuk harganya."
+        }
+      ]
+    },
+    {
+      "id": "a361ccba-b547-58e7-892a-bccdea610aef",
+      "sku": "GDG-004",
+      "merchant_id": "6f1d0000-0000-4000-8000-0000000000ee",
+      "name": "Power Bank 20.000mAh",
+      "category": "elektronik",
+      "price_idr": 350000,
+      "rating": 3.4,
+      "description": "Power Bank 20.000mAh. Produk sintetis untuk demo KARINA.",
+      "reviews": [
+        {
+          "author": "Rina (sintetis)",
+          "rating": 5,
+          "text": "Barang sesuai deskripsi, pengiriman cepat."
+        },
+        {
+          "author": "Dimas (sintetis)",
+          "rating": 4,
+          "text": "Kualitas bagus untuk harganya."
+        }
+      ]
+    },
+    {
+      "id": "4aa94735-ce04-5a58-8f0f-4f68fabca75a",
+      "sku": "GDG-005",
+      "merchant_id": "6f1d0000-0000-4000-8000-0000000000ee",
+      "name": "Smartwatch Sport",
+      "category": "elektronik",
+      "price_idr": 1200000,
+      "rating": 3.3,
+      "description": "Smartwatch Sport. Produk sintetis untuk demo KARINA.",
+      "reviews": [
+        {
+          "author": "Rina (sintetis)",
+          "rating": 5,
+          "text": "Barang sesuai deskripsi, pengiriman cepat."
+        },
+        {
+          "author": "Dimas (sintetis)",
+          "rating": 4,
+          "text": "Kualitas bagus untuk harganya."
+        }
+      ]
+    }
+  ]
+}

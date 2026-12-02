@@ -1,0 +1,29 @@
+{
+  "_note": "Synthetic principals and agents. Agent public keys come from the keys volume (keygen), never from the repo.",
+  "principals": [
+    {
+      "id": "7a000000-0000-4000-8000-000000000001",
+      "display_name": "Ibu Sari (sintetis)",
+      "default_delivery_address": "Jl. Melati No. 7, Bandung 40115 (sintetis)"
+    },
+    {
+      "id": "7a000000-0000-4000-8000-000000000002",
+      "display_name": "Pak Budi (sintetis)",
+      "default_delivery_address": "Jl. Kenanga No. 21, Surabaya 60111 (sintetis)"
+    }
+  ],
+  "agents": [
+    {
+      "id": "7b000000-0000-4000-8000-000000000001",
+      "principal_id": "7a000000-0000-4000-8000-000000000001",
+      "name": "Asisten Belanja",
+      "key_name": "agent"
+    },
+    {
+      "id": "7b000000-0000-4000-8000-000000000002",
+      "principal_id": "7a000000-0000-4000-8000-000000000002",
+      "name": "Agen Lain",
+      "key_name": "agent2"
+    }
+  ]
+}
