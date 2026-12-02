@@ -1,0 +1,101 @@
+# One command: `docker compose up --build` (or `make up`). All payments are SIMULATED.
+# Ports bind to 127.0.0.1 only. Signing keys and API keys are generated into the `keys` volume on first start.
+name: karina
+
+services:
+  postgres:
+    image: postgres:16.4-alpine
+    environment:
+      POSTGRES_USER: karina
+      POSTGRES_DB: karina
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-demo-only}
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U karina -d karina"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  keygen:
+    build: ./core
+    image: karina-core:local
+    command: ["keygen"]
+    environment: { KEYS_DIR: /keys }
+    volumes: [keys:/keys]
+    restart: "no"
+
+  karina:
+    image: karina-core:local
+    command: ["serve"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      keygen: { condition: service_completed_successfully }
+    environment:
+      DATABASE_URL: postgres://karina:${POSTGRES_PASSWORD:-local-demo-only}@postgres:5432/karina?sslmode=disable
+      KEYS_DIR: /keys
+      FIXTURES_DIR: /fixtures
+      ADDR: ":8080"
+    volumes: [keys:/keys:ro, ./fixtures:/fixtures:ro]
+    ports: ["127.0.0.1:8080:8080"]
+    restart: unless-stopped
+
+  mockqris:
+    image: karina-core:local
+    entrypoint: ["/mockqris"]
+    command: []
+    depends_on:
+      keygen: { condition: service_completed_successfully }
+      karina: { condition: service_started }
+    environment:
+      KARINA_URL: http://karina:8080
+      KEYS_DIR: /keys
+      ADDR: ":8090"
+      ALLOW_UNGUARDED_DEMO: "true"   # demo only: enables the "KARINA off" contrast
+    volumes: [keys:/keys:ro]
+    ports: ["127.0.0.1:8090:8090"]
+    restart: unless-stopped
+
+  agent:
+    build: ./agent
+    depends_on:
+      keygen: { condition: service_completed_successfully }
+      karina: { condition: service_started }
+    environment:
+      PORT: "8070"
+      KARINA_URL: http://karina:8080
+      MERCHANT_URL: http://web:3000/api/merchant
+      QRIS_URL: http://mockqris:8090
+      KEYS_DIR: /keys
+      FIXTURES_DIR: /fixtures
+      RECORDINGS_DIR: /fixtures/recordings
+      LLM_MODE: ${LLM_MODE:-scripted}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_PRICE_INPUT_PER_MTOK: ${LLM_PRICE_INPUT_PER_MTOK:-}
+      LLM_PRICE_OUTPUT_PER_MTOK: ${LLM_PRICE_OUTPUT_PER_MTOK:-}
+      LLM_TIMEOUT_MS: ${LLM_TIMEOUT_MS:-60000}
+      # Used only by `make eval` (scores runs by reading the database).
+      DATABASE_URL: postgres://karina:${POSTGRES_PASSWORD:-local-demo-only}@postgres:5432/karina?sslmode=disable
+      REPORTS_DIR: /tmp/karina-reports
+    volumes: [keys:/keys:ro, ./fixtures:/fixtures:ro]
+    ports: ["127.0.0.1:8070:8070"]
+    restart: unless-stopped
+
+  web:
+    build: ./web
+    depends_on:
+      keygen: { condition: service_completed_successfully }
+    environment:
+      AGENT_URL: http://agent:8070
+      KARINA_URL: http://karina:8080
+      KEYS_DIR: /keys
+      FIXTURES_DIR: /fixtures
+    volumes: [keys:/keys:ro, ./fixtures:/fixtures:ro]
+    ports: ["127.0.0.1:3000:3000"]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  keys:

@@ -1,0 +1,15 @@
+# secrets and generated keys
+.env
+keys/
+# build output
+node_modules/
+dist/
+.next/
+*.tsbuildinfo
+next-env.d.ts
+# local artefacts
+agent/reports/
+agent/dist/
+*.log
+coverage.out
+.run/
