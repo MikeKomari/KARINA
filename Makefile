@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 TEST_DATABASE_URL ?= postgres://postgres@localhost:5433/karina_test?sslmode=disable
 
-.PHONY: up down logs demo-reset test test-go test-agent test-web lint eval cover native-up native-down
+.PHONY: fixtures deploy-keys up down logs demo-reset test test-go test-agent test-web lint eval cover native-up native-down
 
 up:            ## Build and start everything with seeded data
 	docker compose up -d --build
@@ -22,14 +22,17 @@ test: test-go test-agent test-web ## Unit + integration tests (Go needs a Postgr
 
 test-go:
 	cd core && KARINA_TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test ./... -count=1
+	# again in pooler mode (Supabase transaction pooler / PgBouncer: no server-side prepared statements)
+	cd core && DB_SIMPLE_PROTOCOL=1 KARINA_TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test ./... -count=1
 
 test-agent:
-	cd agent && npm test
+	cd agent && KARINA_TEST_DATABASE_URL="$(TEST_DATABASE_URL)" npm test
 
 test-web:
 	cd web && npm test
 
-lint:          ## golangci-lint, eslint, tsc --noEmit
+lint:          ## fixture copies in sync, golangci-lint, eslint, tsc --noEmit
+	node scripts/sync-fixtures.mjs --check
 	cd core && golangci-lint run ./...
 	cd agent && npx eslint src && npx tsc --noEmit -p tsconfig.json
 	cd web && npx eslint . && npx tsc --noEmit
@@ -39,6 +42,13 @@ eval:          ## Run the 41-case eval (k=5) inside the agent container and prin
 
 cover:         ## Go coverage per package (policy = internal/domain, audit = internal/audit)
 	cd core && KARINA_TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test ./internal/... -count=1 -coverpkg=./internal/... -coverprofile=coverage.out >/dev/null && python3 scripts/cover.py coverage.out
+
+fixtures:      ## Copy /fixtures into each deployable package (run after editing fixtures)
+	node scripts/sync-fixtures.mjs
+
+deploy-keys:   ## Generate deploy keys and the KARINA_KEYS_JSON bundle in .deploy-keys/ (git-ignored)
+	cd core && KEYS_DIR=../.deploy-keys go run ./cmd/karina keygen && KEYS_DIR=../.deploy-keys go run ./cmd/karina keys-bundle > ../.deploy-keys/bundle.json
+	@echo "Bundle written to .deploy-keys/bundle.json (secret: paste only into Vercel env settings)"
 
 native-up:     ## Run the stack without Docker (needs Go, Node 22, a Postgres at DATABASE_URL)
 	./scripts/native.sh up

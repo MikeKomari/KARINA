@@ -64,6 +64,10 @@ LLM_API_KEY=your-nous-portal-key
 
 The same model drives both the Mandate Builder and the shopping agent. KARINA's decisions never use it.
 
+## Deploying to Vercel + Supabase
+
+See [`docs/DEPLOY-VERCEL.md`](docs/DEPLOY-VERCEL.md): three Vercel projects from this repository (Go API + rail, agent, console) sharing one Supabase Postgres.
+
 ## Architecture
 
 | Part | Tech | Role | Trust |

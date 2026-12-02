@@ -34,9 +34,9 @@ services:
     environment:
       DATABASE_URL: postgres://karina:${POSTGRES_PASSWORD:-local-demo-only}@postgres:5432/karina?sslmode=disable
       KEYS_DIR: /keys
-      FIXTURES_DIR: /fixtures
       ADDR: ":8080"
-    volumes: [keys:/keys:ro, ./fixtures:/fixtures:ro]
+      KARINA_DEMO_RESET: "false"
+    volumes: [keys:/keys:ro]
     ports: ["127.0.0.1:8080:8080"]
     restart: unless-stopped
 
@@ -67,8 +67,9 @@ services:
       MERCHANT_URL: http://web:3000/api/merchant
       QRIS_URL: http://mockqris:8090
       KEYS_DIR: /keys
-      FIXTURES_DIR: /fixtures
+      FIXTURES_DIR: /fixtures   # eval corpus and replay recordings
       RECORDINGS_DIR: /fixtures/recordings
+      AGENT_STATE: memory       # long-running server: console state in memory
       LLM_MODE: ${LLM_MODE:-scripted}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       LLM_MODEL: ${LLM_MODEL:-}
@@ -91,8 +92,7 @@ services:
       AGENT_URL: http://agent:8070
       KARINA_URL: http://karina:8080
       KEYS_DIR: /keys
-      FIXTURES_DIR: /fixtures
-    volumes: [keys:/keys:ro, ./fixtures:/fixtures:ro]
+    volumes: [keys:/keys:ro]
     ports: ["127.0.0.1:3000:3000"]
     restart: unless-stopped
 
