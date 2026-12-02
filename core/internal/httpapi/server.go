@@ -26,6 +26,7 @@ const (
 	RoleRail     = "rail"
 	RoleSentinel = "sentinel"
 	RoleReader   = "reader"
+	RoleAdmin    = "admin"
 )
 
 // PublicKey is a published verification key.
@@ -43,6 +44,8 @@ type Server struct {
 	APIKeys map[string]string // role -> key
 	Keys    func(ctx context.Context) ([]PublicKey, error)
 	Log     *slog.Logger
+	// ResetDemo, when set, enables POST /v1/admin/reset-demo (admin key). Demo deployments only.
+	ResetDemo func(ctx context.Context) error
 }
 
 type ctxKey int
@@ -72,6 +75,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/audit", w(RoleReader, s.listAudit))
 	mux.Handle("GET /v1/audit/verify", w(RoleReader, s.verifyAudit))
 	mux.HandleFunc("GET /v1/keys", s.listKeys)
+	mux.Handle("POST /v1/admin/reset-demo", w(RoleAdmin, s.resetDemo))
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		s.problem(w, r, &app.Error{Status: 404, Code: app.CodeNotFound, Detail: "no such route"})
@@ -225,4 +229,18 @@ func pathUUID(r *http.Request, name string) (uuid.UUID, *app.Error) {
 		return uuid.Nil, &app.Error{Status: 400, Code: app.CodeValidation, Detail: name + " must be a uuid"}
 	}
 	return id, nil
+}
+
+// resetDemo wipes mandates, decisions and the audit chain. Disabled unless explicitly configured.
+func (s *Server) resetDemo(w http.ResponseWriter, r *http.Request) {
+	if s.ResetDemo == nil {
+		s.problem(w, r, &app.Error{Status: 404, Code: app.CodeNotFound, Detail: "demo reset is disabled"})
+		return
+	}
+	if err := s.ResetDemo(r.Context()); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.Log.Warn("demo reset: transactional data wiped", "correlation_id", corr(r))
+	writeJSON(w, 200, map[string]any{"reset": true})
 }

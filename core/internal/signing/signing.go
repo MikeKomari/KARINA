@@ -82,28 +82,12 @@ func GenerateFiles(dir, name string) error {
 
 // LoadPrivate reads <dir>/<name>.key.
 func LoadPrivate(dir, name, purpose string) (Key, error) {
-	raw, err := os.ReadFile(filepath.Join(dir, name+".key")) //nolint:gosec // operator-configured path
-	if err != nil {
-		return Key{}, err
-	}
-	seed, err := b64.DecodeString(strings.TrimSpace(string(raw)))
-	if err != nil {
-		return Key{}, err
-	}
-	return FromSeed(purpose, seed)
+	return LoadPrivateFrom(DirSource(dir), name, purpose)
 }
 
 // LoadPublic reads <dir>/<name>.pub.
 func LoadPublic(dir, name, purpose string) (Key, error) {
-	raw, err := os.ReadFile(filepath.Join(dir, name+".pub")) //nolint:gosec // operator-configured path
-	if err != nil {
-		return Key{}, err
-	}
-	pub, err := b64.DecodeString(strings.TrimSpace(string(raw)))
-	if err != nil {
-		return Key{}, err
-	}
-	return PublicOnly(purpose, pub)
+	return LoadPublicFrom(DirSource(dir), name, purpose)
 }
 
 var b64url = base64.RawURLEncoding

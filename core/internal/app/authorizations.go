@@ -57,6 +57,7 @@ func (s *Service) verifyRequest(ctx context.Context, r domain.AuthRequest) (bool
 // consumption, decision, audit append (ADR-003 §2). Any error before commit = no authorization.
 func (s *Service) Authorize(ctx context.Context, in AuthorizeInput) (*Result, error) {
 	start := time.Now()
+	s.EnsureClockFresh(ctx)
 	if !s.Ready() {
 		return nil, newErr(503, CodeClockSkew, "clock skew out of bound; failing closed")
 	}

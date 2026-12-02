@@ -146,6 +146,8 @@ type Repo interface {
 	LatestCheckpoint(ctx context.Context, upTo int64) (*Checkpoint, error)
 
 	DBNow(ctx context.Context) (time.Time, error)
+	// GetIdempotency reads a completed stored response outside any transaction (nil if none).
+	GetIdempotency(ctx context.Context, scope, key string) (*StoredResponse, error)
 }
 
 // Clock is the single time source (ADR-003 §3).

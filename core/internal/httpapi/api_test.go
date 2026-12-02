@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -26,6 +25,7 @@ import (
 	"github.com/mikekomari/karina/core/internal/app"
 	"github.com/mikekomari/karina/core/internal/canonical"
 	"github.com/mikekomari/karina/core/internal/domain"
+	"github.com/mikekomari/karina/core/internal/fixtures"
 	"github.com/mikekomari/karina/core/internal/httpapi"
 	"github.com/mikekomari/karina/core/internal/signing"
 	"github.com/mikekomari/karina/core/internal/store"
@@ -87,7 +87,7 @@ func setup(t *testing.T) *env {
 			t.Fatal(err)
 		}
 	}
-	if err := st.Seed(ctx, filepath.Join("..", "..", "..", "fixtures"), dir); err != nil {
+	if err := st.Seed(ctx, fixtures.Seed(), fixtures.Catalog(), signing.DirSource(dir)); err != nil {
 		t.Fatal(err)
 	}
 	load := func(n, p string) signing.Key {
@@ -116,8 +116,16 @@ func setup(t *testing.T) *env {
 		agentK: load("agent", "agent"), agent2: load("agent2", "agent"), railK: railPriv}
 }
 
+// testLog discards logs unless KARINA_TEST_LOG=1 (useful when a 5xx needs explaining).
+func testLog() *slog.Logger {
+	if os.Getenv("KARINA_TEST_LOG") == "1" {
+		return slog.New(slog.NewTextHandler(os.Stderr, nil))
+	}
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
 func (e *env) server() *httptest.Server {
-	srv := &httpapi.Server{Svc: e.svc, APIKeys: e.api, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	srv := &httpapi.Server{Svc: e.svc, APIKeys: e.api, Log: testLog(),
 		Keys: func(ctx context.Context) ([]httpapi.PublicKey, error) {
 			rows, err := e.st.SigningPublicKeys(ctx)
 			var out []httpapi.PublicKey
@@ -731,5 +739,87 @@ func TestDeliveryAddressRedirectDenied(t *testing.T) {
 	}
 	if p := call(t, ts, "POST", "/v1/mandates/preview", e.api["issuer"], draft(e, func(d map[string]any) { d["delivery_address"] = "" }), nil); p.Status != 422 {
 		t.Fatalf("draft without address must be rejected, got %d", p.Status)
+	}
+}
+
+func TestAdminResetDemo(t *testing.T) {
+	e := setup(t)
+	e.api["admin"] = "k-admin"
+	ts := e.server() // ResetDemo not configured: endpoint disabled
+	issue(t, e, ts, nil)
+	if r := call(t, ts, "POST", "/v1/admin/reset-demo", e.api["admin"], map[string]any{}, nil); r.Status != 404 {
+		t.Fatalf("reset must be disabled by default, got %d", r.Status)
+	}
+	srv := &httpapi.Server{Svc: e.svc, APIKeys: e.api, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ResetDemo: e.st.ResetDemo,
+		Keys: func(context.Context) ([]httpapi.PublicKey, error) { return nil, nil }}
+	ts2 := httptest.NewServer(srv.Handler())
+	defer ts2.Close()
+	if r := call(t, ts2, "POST", "/v1/admin/reset-demo", e.api["issuer"], map[string]any{}, nil); r.Status != 403 {
+		t.Fatalf("non-admin key must be refused, got %d", r.Status)
+	}
+	if r := call(t, ts2, "POST", "/v1/admin/reset-demo", e.api["admin"], map[string]any{}, nil); r.Status != 200 {
+		t.Fatalf("admin reset: %d %s", r.Status, r.Raw)
+	}
+	if v := call(t, ts2, "GET", "/v1/audit/verify", e.api["reader"], nil, nil); v.Body["entries_checked"].(float64) != 0 || v.Body["valid"] != true {
+		t.Fatalf("after reset the chain must be empty and valid: %s", v.Raw)
+	}
+}
+
+// Serverless pools are small. Concurrent duplicates must not deadlock by holding every connection
+// while the first request needs one more (regression test for a pool-exhaustion deadlock).
+func TestTinyPoolNoDeadlock(t *testing.T) {
+	e := setup(t)
+	small, err := store.OpenWith(context.Background(), e.url, store.Options{MaxConns: 2, SimpleProtocol: os.Getenv("DB_SIMPLE_PROTOCOL") == "1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer small.Close()
+	e.svc = app.NewService(small, e.svc.Keys, e.clock, testLog())
+	ts := e.server()
+	d := draft(e, nil)
+	p := call(t, ts, "POST", "/v1/mandates/preview", e.api["issuer"], d, nil)
+	body := map[string]any{"draft": d, "rendered_text_sha256": p.Body["rendered_text_sha256"], "confirmed_at": e.clock.Now()}
+	key := map[string]string{"Idempotency-Key": "tiny-pool-key-000001"}
+	done := make(chan struct{})
+	ids := make(chan any, 10)
+	go func() {
+		var wg sync.WaitGroup
+		for i := 0; i < 10; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				ids <- call(t, ts, "POST", "/v1/mandates", e.api["issuer"], body, key).Body["id"]
+			}()
+		}
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("deadlock: concurrent mandate issues with a 2-connection pool did not finish")
+	}
+	close(ids)
+	first := <-ids
+	for id := range ids {
+		if id != first || id == nil {
+			t.Fatalf("duplicates must return the same mandate: %v vs %v", first, id)
+		}
+	}
+	mid := first.(string)
+	var allow atomic.Int32
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if call(t, ts, "POST", "/v1/authorizations", e.api["agent"], authBody(authArgs{mandate: mid, key: e.agentK, amount: 1000}), idem()).Status == 201 {
+				allow.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if allow.Load() != 1 {
+		t.Fatalf("single-use mandate with a tiny pool: %d allows", allow.Load())
 	}
 }

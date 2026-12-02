@@ -88,19 +88,33 @@ type mandateAuditPayload struct {
 func (s *Service) IssueMandate(ctx context.Context, in IssueInput) (*Result, error) {
 	now := s.Clock.Now()
 	d := in.Draft.ToDomain().Normalize()
+	// A completed retry is answered from the stored response, even if validation would now differ.
+	if stored, err := s.Repo.GetIdempotency(ctx, "mandates", in.IdempotencyKey); err != nil {
+		return nil, err
+	} else if stored != nil {
+		if !bytes.Equal(stored.RequestSHA256, in.BodyHash) {
+			return nil, newErr(400, CodeIdempotencyReused, "Idempotency-Key was used with a different request body")
+		}
+		st := stored.Status
+		if st == 201 {
+			st = 200
+		}
+		return &Result{Status: st, Body: stored.Body, Replayed: true}, nil
+	}
+	// Reference lookups happen BEFORE the transaction: inside it only the transaction's own
+	// connection is used, so concurrent duplicates cannot exhaust a small serverless pool.
+	txt, err := s.checkRefs(ctx, d, now)
+	if err != nil {
+		return nil, err
+	}
+	if hex.EncodeToString(domain.TextSHA256(txt)) != in.RenderedTextSHA256 {
+		return nil, newErr(409, CodeConfirmationMismatch, "rendered_text_sha256 does not match KARINA's rendering of these fields")
+	}
 	var res *Result
-	err := s.Repo.InTx(ctx, func(tx Tx) error {
-		// Claim first: a retry returns the stored response even if validation would now differ.
+	err = s.Repo.InTx(ctx, func(tx Tx) error {
 		if r, err := claim(ctx, tx, "mandates", in.IdempotencyKey, in.BodyHash); err != nil || r != nil {
 			res = r
 			return err
-		}
-		txt, err := s.checkRefs(ctx, d, now)
-		if err != nil {
-			return err
-		}
-		if hex.EncodeToString(domain.TextSHA256(txt)) != in.RenderedTextSHA256 {
-			return newErr(409, CodeConfirmationMismatch, "rendered_text_sha256 does not match KARINA's rendering of these fields")
 		}
 		m := domain.Mandate{
 			ID: uuid.New(), Draft: d, Nonce: randomBytes(16), PublicKeyID: s.Keys.Mandate.ID,

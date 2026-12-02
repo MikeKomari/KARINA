@@ -40,8 +40,20 @@ type Service struct {
 	Clock Clock
 	Log   *slog.Logger
 
-	skewMS atomic.Int64
-	skewOK atomic.Bool
+	skewMS    atomic.Int64
+	skewOK    atomic.Bool
+	lastCheck atomic.Int64 // unix nanos of the last clock check
+}
+
+// ClockRecheckEvery bounds how stale the skew measurement may be when a decision is made.
+const ClockRecheckEvery = 30 * time.Second
+
+// EnsureClockFresh re-measures skew if the last check is older than ClockRecheckEvery.
+// Serverless instances have no background goroutines, so decisions refresh it on demand.
+func (s *Service) EnsureClockFresh(ctx context.Context) {
+	if time.Since(time.Unix(0, s.lastCheck.Load())) > ClockRecheckEvery {
+		s.CheckClock(ctx)
+	}
 }
 
 // NewService builds a service. Skew starts as OK until the first check runs.
@@ -53,6 +65,7 @@ func NewService(repo Repo, keys Keys, clock Clock, log *slog.Logger) *Service {
 
 // CheckClock compares app and DB clocks and records whether skew is within bound.
 func (s *Service) CheckClock(ctx context.Context) (skew time.Duration, dbOK bool) {
+	s.lastCheck.Store(time.Now().UnixNano())
 	dbNow, err := s.Repo.DBNow(ctx)
 	if err != nil {
 		s.skewOK.Store(false)

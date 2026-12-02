@@ -1,15 +1,15 @@
 // Command karina runs the KARINA core service.
 //
-//	karina serve       run the HTTP API (default)
-//	karina keygen      create signing keys and API keys in $KEYS_DIR if missing
-//	karina migrate     apply database migrations
-//	karina reset-demo  wipe mandates/decisions/audit, keep seeds (demo only)
+//	karina serve        run the HTTP API (default)
+//	karina keygen       create signing keys and API keys in $KEYS_DIR if missing
+//	karina keys-bundle  print $KEYS_DIR as one JSON value for KARINA_KEYS_JSON (serverless)
+//	karina migrate      apply database migrations
+//	karina reset-demo   wipe mandates/decisions/audit, keep seeds (demo only)
 package main
 
 import (
 	"context"
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -22,8 +22,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/mikekomari/karina/core/internal/app"
-	"github.com/mikekomari/karina/core/internal/httpapi"
+	"github.com/mikekomari/karina/core/internal/bootstrap"
 	"github.com/mikekomari/karina/core/internal/signing"
 	"github.com/mikekomari/karina/core/internal/store"
 )
@@ -47,6 +46,8 @@ func main() {
 		err = serve(log)
 	case "keygen":
 		err = Keygen(env("KEYS_DIR", "./keys"))
+	case "keys-bundle":
+		err = printBundle(env("KEYS_DIR", "./keys"))
 	case "migrate":
 		err = withStore(func(ctx context.Context, s *store.Store) error { return s.Migrate(ctx) })
 	case "reset-demo":
@@ -75,7 +76,7 @@ func withStore(fn func(context.Context, *store.Store) error) error {
 var KeyNames = []string{"mandate", "token", "checkpoint", "rail", "agent", "agent2"}
 
 // APIRoles are the caller roles keygen creates API keys for.
-var APIRoles = []string{"issuer", "agent", "rail", "sentinel", "reader"}
+var APIRoles = []string{"issuer", "agent", "rail", "sentinel", "reader", "admin"}
 
 // Keygen creates missing keys. Existing keys are never overwritten.
 func Keygen(dir string) error {
@@ -103,64 +104,38 @@ func Keygen(dir string) error {
 	return os.WriteFile(p, out, 0o644) //nolint:gosec // demo: shared read-only by sibling containers on the keys volume
 }
 
-// LoadKeys loads the service keys from dir.
-func LoadKeys(dir string) (app.Keys, map[string]string, error) {
-	var k app.Keys
-	var err error
-	if k.Mandate, err = signing.LoadPrivate(dir, "mandate", "mandate"); err != nil {
-		return k, nil, err
+// printBundle writes the whole keys directory as one JSON value for KARINA_KEYS_JSON.
+func printBundle(dir string) error {
+	names := []string{"apikeys.json"}
+	for _, n := range KeyNames {
+		names = append(names, n+".key", n+".pub")
 	}
-	if k.Token, err = signing.LoadPrivate(dir, "token", "authorization_token"); err != nil {
-		return k, nil, err
-	}
-	if k.Checkpoint, err = signing.LoadPrivate(dir, "checkpoint", "audit_checkpoint"); err != nil {
-		return k, nil, err
-	}
-	if k.Rail, err = signing.LoadPublic(dir, "rail", "rail"); err != nil {
-		return k, nil, err
-	}
-	k.ByID = map[string]signing.Key{k.Mandate.ID: k.Mandate}
-	raw, err := os.ReadFile(filepath.Join(dir, "apikeys.json")) //nolint:gosec // operator-configured path
+	b, err := signing.BundleFromDir(dir, names)
 	if err != nil {
-		return k, nil, err
+		return err
 	}
-	api := map[string]string{}
-	return k, api, json.Unmarshal(raw, &api)
+	_, err = fmt.Println(string(b))
+	return err
 }
 
 func serve(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	keysDir := env("KEYS_DIR", "./keys")
 	if env("KEYGEN_ON_START", "") == "true" {
-		if err := Keygen(keysDir); err != nil {
+		if err := Keygen(env("KEYS_DIR", "./keys")); err != nil {
 			return err
 		}
 	}
-	keys, apiKeys, err := LoadKeys(keysDir)
-	if err != nil {
-		return fmt.Errorf("load keys from %s (run `karina keygen`): %w", keysDir, err)
-	}
-	st, err := openWithRetry(ctx, env("DATABASE_URL", ""), log)
+	cfg, err := bootstrap.FromEnv()
 	if err != nil {
 		return err
 	}
-	defer st.Close()
-	if err := st.Migrate(ctx); err != nil {
+	k, err := bootstrap.NewKarina(ctx, cfg, log)
+	if err != nil {
 		return err
 	}
-	if err := st.RegisterKeys(ctx, map[string]signing.Key{"mandate": keys.Mandate, "authorization_token": keys.Token,
-		"audit_checkpoint": keys.Checkpoint, "rail": keys.Rail}); err != nil {
-		return err
-	}
-	if fx := env("FIXTURES_DIR", ""); fx != "" {
-		if err := st.Seed(ctx, fx, keysDir); err != nil {
-			return fmt.Errorf("seed: %w", err)
-		}
-	}
-	svc := app.NewService(st, keys, app.SystemClock{}, log)
-	svc.CheckClock(ctx)
-	go func() {
+	defer k.Store.Close()
+	go func() { // long-running server: keep the skew measurement fresh in the background too
 		t := time.NewTicker(30 * time.Second)
 		defer t.Stop()
 		for {
@@ -168,20 +143,11 @@ func serve(log *slog.Logger) error {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				svc.CheckClock(ctx)
+				k.Service.CheckClock(ctx)
 			}
 		}
 	}()
-	srv := &httpapi.Server{Svc: svc, APIKeys: apiKeys, Log: log, Keys: func(ctx context.Context) ([]httpapi.PublicKey, error) {
-		rows, err := st.SigningPublicKeys(ctx)
-		out := make([]httpapi.PublicKey, 0, len(rows))
-		for _, r := range rows {
-			out = append(out, httpapi.PublicKey{KeyID: r.KeyID, Purpose: r.Purpose, Algorithm: "ed25519",
-				PublicKey: base64.StdEncoding.EncodeToString(r.PublicKey), Status: r.Status})
-		}
-		return out, err
-	}}
-	hs := &http.Server{Addr: env("ADDR", ":8080"), Handler: srv.Handler(), ReadHeaderTimeout: 5 * time.Second,
+	hs := &http.Server{Addr: env("ADDR", ":8080"), Handler: k.Handler, ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
 	go func() {
 		<-ctx.Done()
@@ -189,27 +155,9 @@ func serve(log *slog.Logger) error {
 		defer cancel()
 		_ = hs.Shutdown(sctx)
 	}()
-	log.Info("listening", "addr", hs.Addr, "mandate_key", keys.Mandate.ID)
+	log.Info("listening", "addr", hs.Addr)
 	if err := hs.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
-}
-
-func openWithRetry(ctx context.Context, url string, log *slog.Logger) (*store.Store, error) {
-	var lastErr error
-	for i := 0; i < 30; i++ {
-		s, err := store.Open(ctx, url)
-		if err == nil {
-			return s, nil
-		}
-		lastErr = err
-		log.Warn("database not ready, retrying", "attempt", i+1, "err", err)
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(time.Second):
-		}
-	}
-	return nil, lastErr
 }

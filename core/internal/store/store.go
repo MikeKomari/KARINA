@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,14 +28,43 @@ var migrationFS embed.FS
 // Store is the Postgres-backed repository.
 type Store struct{ Pool *pgxpool.Pool }
 
-// Open connects with a bounded pool.
+// Options tune the pool for the hosting environment.
+type Options struct {
+	// MaxConns bounds connections per process. Serverless functions should use a small number.
+	MaxConns int32
+	// SimpleProtocol avoids server-side prepared statements, required behind transaction-mode
+	// poolers (Supabase Supavisor port 6543, PgBouncer).
+	SimpleProtocol bool
+}
+
+// OptionsFromEnv reads DB_MAX_CONNS and DB_SIMPLE_PROTOCOL; the simple protocol is switched on
+// automatically for Supabase pooler URLs.
+func OptionsFromEnv(url string) Options {
+	o := Options{MaxConns: 20}
+	if n, err := strconv.ParseInt(os.Getenv("DB_MAX_CONNS"), 10, 32); err == nil && n > 0 {
+		o.MaxConns = int32(n) // bounded to int32 by ParseInt
+	}
+	v := os.Getenv("DB_SIMPLE_PROTOCOL")
+	o.SimpleProtocol = v == "1" || v == "true" || (v == "" && (strings.Contains(url, "pooler.supabase.com") || strings.Contains(url, ":6543/")))
+	return o
+}
+
+// Open connects with a bounded pool, configured from the environment.
 func Open(ctx context.Context, url string) (*Store, error) {
+	return OpenWith(ctx, url, OptionsFromEnv(url))
+}
+
+// OpenWith connects with explicit options.
+func OpenWith(ctx context.Context, url string, o Options) (*Store, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, err
 	}
-	if cfg.MaxConns < 20 {
-		cfg.MaxConns = 20
+	if o.MaxConns > 0 {
+		cfg.MaxConns = o.MaxConns
+	}
+	if o.SimpleProtocol {
+		cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
@@ -49,18 +80,11 @@ func Open(ctx context.Context, url string) (*Store, error) {
 // Close releases the pool.
 func (s *Store) Close() { s.Pool.Close() }
 
-// Migrate applies embedded migrations in order, once each, under an advisory lock.
+// Migrate applies embedded migrations in order, once each. Every migration runs in its own
+// transaction that first takes a transaction-scoped advisory lock, so it is safe with many
+// concurrent cold starts and behind transaction-mode poolers (no session-level locks).
 func (s *Store) Migrate(ctx context.Context) error {
-	conn, err := s.Pool.Acquire(ctx)
-	if err != nil {
-		return err
-	}
-	defer conn.Release()
-	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(727274)`); err != nil {
-		return err
-	}
-	defer conn.Exec(context.Background(), `SELECT pg_advisory_unlock(727274)`) //nolint:errcheck
-	if _, err := conn.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
+	if _, err := s.Pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
 		return err
 	}
 	names, err := fs.Glob(migrationFS, "migrations/*.sql")
@@ -70,27 +94,22 @@ func (s *Store) Migrate(ctx context.Context) error {
 	sort.Strings(names)
 	for _, n := range names {
 		v := strings.TrimSuffix(strings.TrimPrefix(n, "migrations/"), ".sql")
-		var exists bool
-		if err := conn.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version=$1)`, v).Scan(&exists); err != nil {
-			return err
-		}
-		if exists {
-			continue
-		}
 		sqlb, _ := migrationFS.ReadFile(n)
-		tx, err := conn.Begin(ctx)
+		err := pgx.BeginTxFunc(ctx, s.Pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(727274)`); err != nil {
+				return err
+			}
+			var exists bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version=$1)`, v).Scan(&exists); err != nil || exists {
+				return err
+			}
+			if _, err := tx.Exec(ctx, string(sqlb)); err != nil {
+				return fmt.Errorf("migration %s: %w", v, err)
+			}
+			_, err := tx.Exec(ctx, `INSERT INTO schema_migrations(version) VALUES ($1)`, v)
+			return err
+		})
 		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, string(sqlb)); err != nil {
-			_ = tx.Rollback(ctx)
-			return fmt.Errorf("migration %s: %w", v, err)
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations(version) VALUES ($1)`, v); err != nil {
-			_ = tx.Rollback(ctx)
-			return err
-		}
-		if err := tx.Commit(ctx); err != nil {
 			return err
 		}
 	}
@@ -107,6 +126,22 @@ func (s *Store) InTx(ctx context.Context, fn func(app.Tx) error) error {
 	return pgx.BeginTxFunc(ctx, s.Pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		return fn(&Tx{tx: tx})
 	})
+}
+
+// GetIdempotency reads a completed stored response (nil if the key is unknown or still in flight).
+func (s *Store) GetIdempotency(ctx context.Context, scope, key string) (*app.StoredResponse, error) {
+	var r app.StoredResponse
+	var status *int
+	err := s.Pool.QueryRow(ctx, `SELECT request_sha256, response_status, response_body FROM idempotency_record
+		WHERE scope=$1 AND idempotency_key=$2`, scope, key).Scan(&r.RequestSHA256, &status, &r.Body)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && status == nil) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	r.Status = *status
+	return &r, nil
 }
 
 // DBNow returns the database clock.
@@ -248,7 +283,12 @@ func (s *Store) AgentByKeyID(ctx context.Context, keyID string) (*app.AgentInfo,
 
 // MerchantNames resolves merchant display names.
 func (s *Store) MerchantNames(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT id, display_name FROM merchant WHERE id = ANY($1)`, ids)
+	// Pass text and cast in SQL: arrays of uuid.UUID cannot be encoded in simple-protocol mode (poolers).
+	strs := make([]string, len(ids))
+	for i, id := range ids {
+		strs[i] = id.String()
+	}
+	rows, err := s.Pool.Query(ctx, `SELECT id, display_name FROM merchant WHERE id = ANY($1::uuid[])`, strs)
 	if err != nil {
 		return nil, err
 	}

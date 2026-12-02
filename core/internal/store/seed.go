@@ -3,8 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
-	"os"
-	"path/filepath"
+	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -44,16 +43,16 @@ type catalogFile struct {
 	} `json:"items"`
 }
 
-// Seed upserts synthetic principals, agents (public keys from keysDir), merchants and catalog items.
-// It is idempotent and safe to run on every start.
-func (s *Store) Seed(ctx context.Context, fixturesDir, keysDir string) error {
+// Seed upserts synthetic principals, agents (public keys from keys), merchants and catalog items
+// from seed.json and catalog.json content. It is idempotent and safe to run on every start.
+func (s *Store) Seed(ctx context.Context, seedJSON, catalogJSON []byte, keys signing.Source) error {
 	var sf seedFile
 	var cf catalogFile
-	if err := readJSON(filepath.Join(fixturesDir, "seed.json"), &sf); err != nil {
-		return err
+	if err := json.Unmarshal(seedJSON, &sf); err != nil {
+		return fmt.Errorf("seed.json: %w", err)
 	}
-	if err := readJSON(filepath.Join(fixturesDir, "catalog.json"), &cf); err != nil {
-		return err
+	if err := json.Unmarshal(catalogJSON, &cf); err != nil {
+		return fmt.Errorf("catalog.json: %w", err)
 	}
 	return pgx.BeginTxFunc(ctx, s.Pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		for _, p := range sf.Principals {
@@ -64,7 +63,7 @@ func (s *Store) Seed(ctx context.Context, fixturesDir, keysDir string) error {
 			}
 		}
 		for _, a := range sf.Agents {
-			k, err := signing.LoadPublic(keysDir, a.KeyName, "agent")
+			k, err := signing.LoadPublicFrom(keys, a.KeyName, "agent")
 			if err != nil {
 				return err
 			}
@@ -84,7 +83,7 @@ func (s *Store) Seed(ctx context.Context, fixturesDir, keysDir string) error {
 		for _, it := range cf.Items {
 			if _, err := tx.Exec(ctx, `INSERT INTO catalog_item(id, merchant_id, sku, name, category, price_idr, reviews)
 				VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO UPDATE SET price_idr=EXCLUDED.price_idr, reviews=EXCLUDED.reviews`,
-				it.ID, it.MerchantID, it.SKU, it.Name, it.Category, it.PriceIDR, it.Reviews); err != nil {
+				it.ID, it.MerchantID, it.SKU, it.Name, it.Category, it.PriceIDR, string(it.Reviews)); err != nil {
 				return err
 			}
 		}
@@ -134,12 +133,4 @@ func (s *Store) ResetDemo(ctx context.Context) error {
 		injection_event, audit_checkpoint, audit_entry, mandate_constraint, mandate, idempotency_record;
 		UPDATE audit_head SET last_seq=0, last_entry_hash=decode(repeat('00',32),'hex') WHERE id=1;`)
 	return err
-}
-
-func readJSON(path string, v any) error {
-	b, err := os.ReadFile(path) //nolint:gosec // operator-configured fixtures path
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(b, v)
 }

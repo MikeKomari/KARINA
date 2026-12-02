@@ -1,0 +1,21 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": [
+    "sin1"
+  ],
+  "functions": {
+    "api/*.go": {
+      "maxDuration": 30
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/qris/:path*",
+      "destination": "/api/qris?__p=/qris/:path*"
+    },
+    {
+      "source": "/:path*",
+      "destination": "/api/karina?__p=/:path*"
+    }
+  ]
+}

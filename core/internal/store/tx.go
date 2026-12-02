@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -40,7 +39,7 @@ func (t *Tx) ClaimIdempotency(ctx context.Context, scope, key string, reqHash []
 // SaveIdempotencyResponse stores the response for later replays.
 func (t *Tx) SaveIdempotencyResponse(ctx context.Context, scope, key string, status int, body []byte) error {
 	_, err := t.tx.Exec(ctx, `UPDATE idempotency_record SET response_status=$3, response_body=$4
-		WHERE scope=$1 AND idempotency_key=$2`, scope, key, status, body)
+		WHERE scope=$1 AND idempotency_key=$2`, scope, key, status, string(body)) // text, not bytea: works in simple-protocol mode
 	return err
 }
 
@@ -144,7 +143,7 @@ func (t *Tx) InsertDecision(ctx context.Context, d app.DecisionInsert) error {
 		policy_version, decided_at, latency_us, token_id, token_expires_at, merchant_qris_nmid, amount_idr, audit_seq, response_body)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, d.ID, d.RequestID, d.Outcome, d.HTTPStatus,
 		domain.PolicyVersion, d.DecidedAt, d.LatencyUS, d.TokenID, d.TokenExpiresAt, nmid, d.AmountIDR, d.AuditSeq,
-		json.RawMessage(d.ResponseBody)); err != nil {
+		string(d.ResponseBody)); err != nil {
 		return err
 	}
 	for _, r := range d.Reasons {
