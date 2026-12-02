@@ -1,0 +1,29 @@
+{
+  "name": "karina-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "KARINA demo harness: Mandate Builder, Shopping Agent, Injection Sentinel, eval runner. Untrusted by the Go core.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "test": "tsc -p tsconfig.json && node --test \"dist/**/*.test.js\"",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint src && tsc --noEmit -p tsconfig.json",
+    "eval": "node dist/eval/run.js"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@types/node": "^22.20.7",
+    "@types/pg": "^8.23.1",
+    "eslint": "^9.39.5",
+    "typescript": "^5.6.3",
+    "typescript-eslint": "^8.74.0"
+  }
+}
