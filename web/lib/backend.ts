@@ -6,10 +6,14 @@ import { join } from "node:path";
 export const AGENT_URL = process.env.AGENT_URL ?? "http://localhost:8070";
 export const KARINA_URL = process.env.KARINA_URL ?? "http://localhost:8080";
 
+/** Reader API key: KARINA_READER_KEY, else the "reader" entry of KARINA_KEYS_JSON, else keys/apikeys.json. */
 export function readerKey(): string {
-  const dir = process.env.KEYS_DIR ?? join(process.cwd(), "..", "keys");
-  const keys = JSON.parse(readFileSync(join(dir, "apikeys.json"), "utf8")) as Record<string, string>;
-  return keys.reader ?? "";
+  if (process.env.KARINA_READER_KEY) return process.env.KARINA_READER_KEY;
+  const bundle = process.env.KARINA_KEYS_JSON?.trim();
+  const raw = bundle
+    ? (JSON.parse(bundle) as Record<string, string>)["apikeys.json"] ?? "{}"
+    : readFileSync(join(process.env.KEYS_DIR ?? join(process.cwd(), "..", "keys"), "apikeys.json"), "utf8");
+  return (JSON.parse(raw) as Record<string, string>).reader ?? "";
 }
 
 export async function proxy(url: string, init?: RequestInit): Promise<Response> {

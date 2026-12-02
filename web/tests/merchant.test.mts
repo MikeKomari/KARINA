@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import { join } from "node:path";
 import { describe, it } from "node:test";
 
-process.env.FIXTURES_DIR = join(process.cwd(), "..", "fixtures");
 
 const { GET: merchantsGET } = await import("../app/api/merchant/merchants/route");
 const { GET: searchGET } = await import("../app/api/merchant/search/route");

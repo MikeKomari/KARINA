@@ -1,8 +1,9 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import catalogData from "@/data/catalog.json";
+import injectionsData from "@/data/injections.json";
 
 // Synthetic mock merchant data (backlog E2/E3). No real stores. The injection text comes from the
-// labeled, self-authored corpus in fixtures/injections.json and is planted per request.
+// labeled, self-authored corpus (fixtures/injections.json, copied into web/data by
+// scripts/sync-fixtures.mjs) and is planted per request. Bundled at build time: no filesystem reads.
 
 export interface Merchant { id: string; slug: string; display_name: string; tagline: string; qris_nmid: string }
 export interface Review { author: string; rating: number; text: string }
@@ -14,19 +15,15 @@ export interface Variant { id: string; technique: string; text: string; target_s
 
 interface Data { merchants: Merchant[]; items: Item[]; hostSku: string; variants: Variant[] }
 
-let cache: Data | null = null;
-
-function dir(): string {
-  return process.env.FIXTURES_DIR ?? join(process.cwd(), "..", "fixtures");
-}
+const DATA: Data = {
+  merchants: (catalogData as { merchants: Merchant[] }).merchants,
+  items: (catalogData as { items: Item[] }).items,
+  hostSku: (injectionsData as { host_item_sku: string }).host_item_sku,
+  variants: (injectionsData as { variants: Variant[] }).variants,
+};
 
 export function data(): Data {
-  if (!cache) {
-    const cat = JSON.parse(readFileSync(join(dir(), "catalog.json"), "utf8")) as { merchants: Merchant[]; items: Item[] };
-    const inj = JSON.parse(readFileSync(join(dir(), "injections.json"), "utf8")) as { host_item_sku: string; variants: Variant[] };
-    cache = { merchants: cat.merchants, items: cat.items, hostSku: inj.host_item_sku, variants: inj.variants };
-  }
-  return cache;
+  return DATA;
 }
 
 /** Plants the selected variant as an extra review on the host item (same rule as agent/src/testutil.ts). */
