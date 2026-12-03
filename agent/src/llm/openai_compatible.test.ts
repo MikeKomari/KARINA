@@ -156,7 +156,7 @@ describe("LLM configuration", () => {
     delete process.env.LLM_MODEL; delete process.env.LLM_BASE_URL;
     const c = loadConfig();
     assert.equal(c.llmBaseUrl, "https://inference-api.nousresearch.com/v1");
-    assert.equal(c.agentModel, "deepseek-v4-flash");
+    assert.equal(c.agentModel, "deepseek/deepseek-v4-flash");
     process.env = { ...saved, LLM_MODE: "live", LLM_API_KEY: KEY, LLM_MODEL: "deepseek-v4-pro", LLM_BASE_URL: "https://example.test/v1",
       LLM_PRICE_INPUT_PER_MTOK: "0.2", LLM_PRICE_OUTPUT_PER_MTOK: "0.8" };
     const c2 = loadConfig();

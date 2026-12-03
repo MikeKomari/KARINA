@@ -5,7 +5,7 @@ export type LlmMode = "scripted" | "live" | "record" | "replay";
 
 /** Nous Portal defaults. NOT verified against Nous docs from the build environment: check them in your portal. */
 export const NOUS_DEFAULT_BASE_URL = "https://inference-api.nousresearch.com/v1";
-export const NOUS_DEFAULT_MODEL = "deepseek-v4-flash";
+export const NOUS_DEFAULT_MODEL = "deepseek/deepseek-v4-flash";
 
 export interface Config {
   port: number;

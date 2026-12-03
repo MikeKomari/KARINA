@@ -47,7 +47,7 @@ Copy `.env.example` to `.env` and set:
 ```bash
 LLM_MODE=live
 LLM_BASE_URL=https://inference-api.nousresearch.com/v1
-LLM_MODEL=deepseek-v4-flash
+LLM_MODEL=deepseek/deepseek-v4-flash
 LLM_API_KEY=your-nous-portal-key
 ```
 
@@ -55,12 +55,12 @@ LLM_API_KEY=your-nous-portal-key
 |---|---|---|
 | `LLM_MODE` | `scripted` (offline simulated agent), `live`, `record` (live + save steps), `replay` (saved steps, offline) | `scripted` |
 | `LLM_BASE_URL` | API base URL; the app calls `{LLM_BASE_URL}/chat/completions` | `https://inference-api.nousresearch.com/v1` |
-| `LLM_MODEL` | Model id exactly as the provider names it | `deepseek-v4-flash` |
+| `LLM_MODEL` | Model id exactly as the provider names it | `deepseek/deepseek-v4-flash` |
 | `LLM_API_KEY` | Sent as `Authorization: Bearer …`; never logged | — |
 | `LLM_PRICE_INPUT_PER_MTOK`, `LLM_PRICE_OUTPUT_PER_MTOK` | USD per million tokens, for the eval's cost column | unknown |
 | `LLM_TIMEOUT_MS` | Per-call timeout | `60000` |
 
-**Check two defaults in your Nous Portal account:** the base URL and the exact model id. They could not be verified from the build environment (no network access to Nous). The model must support OpenAI-style tool calling (`tools` / `tool_calls`).
+The base URL and model id above were checked against Nous Portal on 3 December 2026. The model must support OpenAI-style tool calling (`tools` / `tool_calls`).
 
 The same model drives both the Mandate Builder and the shopping agent. KARINA's decisions never use it.
 
