@@ -61,10 +61,18 @@ export function extractIntentRules(text: string, merchants: Merchant[]): Intent 
   };
 }
 
+/**
+ * Code keeps the last word on ambiguity: when the rules see a frequency word ("bulanan", "rutin"),
+ * the human is asked, whatever the model inferred. The model may fill gaps; it may not skip a question.
+ */
+export function guardIntent(fromModel: Intent, fromRules: Intent): Intent {
+  return fromRules.recurrence === "unclear" ? { ...fromModel, recurrence: "unclear" } : fromModel;
+}
+
 /** LLM extraction: the model fills a typed form; null means "not stated". Code decides what to ask. */
 export async function extractIntentLLM(llm: LLMProvider, text: string, merchants: Merchant[]): Promise<Intent> {
   const c = await llm.complete({
-    system: "Extract a shopping mandate from an Indonesian instruction. Call record_intent exactly once. Use null for anything the user did not state explicitly. Never guess.",
+    system: "Extract a shopping mandate from an Indonesian instruction. Call record_intent exactly once. Use null for anything the user did not state explicitly. Never guess. If the instruction uses a frequency word such as \"bulanan\" without saying whether it means one order or repeated orders, set recurrence to \"unclear\".",
     transcript: [{ role: "user", text }],
     tools: [{
       name: "record_intent",

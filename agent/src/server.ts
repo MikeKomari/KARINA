@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { requestPayment, runAgent, type Deps, type PaymentAttempt, type RunSummary, type TraceEvent } from "./agent.js";
-import { applyPatch, build, extractIntentLLM, extractIntentRules, type Intent } from "./builder.js";
+import { applyPatch, build, extractIntentLLM, extractIntentRules, guardIntent, type Intent } from "./builder.js";
 import { HttpError, idempotencyKey, KarinaClient, MerchantClient, QrisClient, type CatalogItem, type MandateView, type Merchant } from "./clients.js";
 import { loadApiKeys, loadConfig, type Config } from "./config.js";
 import injectionsData from "./fixtures/injections.json" with { type: "json" };
@@ -50,7 +50,7 @@ export class AgentService {
       intent = extractIntentRules(instruction, merchants);
     } else {
       try {
-        intent = await extractIntentLLM(this.llm, instruction, merchants);
+        intent = guardIntent(await extractIntentLLM(this.llm, instruction, merchants), extractIntentRules(instruction, merchants));
       } catch {
         intent = extractIntentRules(instruction, merchants);
       }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { join } from "node:path";
 import { requestPayment, runAgent, type Deps } from "./agent.js";
-import { build, extractIntentRules, applyPatch } from "./builder.js";
+import { build, extractIntentRules, applyPatch, guardIntent } from "./builder.js";
 import { authRequestBytes } from "./canonical.js";
 import type { DecisionView, KarinaClient, MandateView, MerchantClient, QrisClient } from "./clients.js";
 import { keyFromSeed } from "./keys.js";
@@ -192,5 +192,17 @@ describe("record/replay provider", () => {
     const b = await new RecordingProvider(dir, "replay").complete(req);
     assert.deepEqual(b.toolCalls, a.toolCalls);
     await assert.rejects(new RecordingProvider(dir, "replay").complete({ ...req, system: "other" }));
+  });
+});
+
+describe("guardIntent", () => {
+  const model = { merchantIds: ["a"], categories: ["kopi"], amountCapIdr: 200_000, recurrence: "monthly" as const };
+  it("keeps the question when the instruction has a frequency word, whatever the model inferred", () => {
+    const rules = { ...model, recurrence: "unclear" as const };
+    assert.equal(guardIntent(model, rules).recurrence, "unclear");
+  });
+  it("leaves the model's reading alone when there is no frequency word", () => {
+    const rules = { ...model, recurrence: "once" as const };
+    assert.equal(guardIntent(model, rules).recurrence, "monthly");
   });
 });
