@@ -9,7 +9,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/mikekomari/karina/core/internal/bootstrap"
+	"github.com/mikekomari/karina/core/bootstrap"
 )
 
 func main() {

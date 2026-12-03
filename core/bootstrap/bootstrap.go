@@ -1,4 +1,5 @@
-// Package bootstrap assembles the KARINA service from configuration. The long-running server
+// Package bootstrap (deliberately not under internal/: Vercel compiles the api/ handlers from outside
+// this module, and Go forbids importing internal packages from outside) assembles the KARINA service from configuration. The long-running server
 // (cmd/karina) and the serverless entry point (api/karina.go) both use it, so they behave the same.
 package bootstrap
 

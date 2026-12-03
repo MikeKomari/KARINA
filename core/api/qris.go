@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mikekomari/karina/core/internal/bootstrap"
+	"github.com/mikekomari/karina/core/bootstrap"
 )
 
 var (

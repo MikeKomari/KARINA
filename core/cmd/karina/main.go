@@ -22,7 +22,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/mikekomari/karina/core/internal/bootstrap"
+	"github.com/mikekomari/karina/core/bootstrap"
 	"github.com/mikekomari/karina/core/internal/signing"
 	"github.com/mikekomari/karina/core/internal/store"
 )
