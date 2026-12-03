@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { Tour, type TourCtx } from "./tour";
 
 // KARINA console, "the notary's desk": the human's intent becomes a signed certificate,
 // every payment request lands as a stamp, and the audit trail is drawn as a chain.
@@ -149,6 +150,8 @@ export default function Console() {
   const [notice, setNotice] = useState<string | null>(null);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [verify, setVerify] = useState<Verify | null>(null);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [focus, setFocus] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -170,6 +173,26 @@ export default function Console() {
     const b = setInterval(() => void refreshAudit(), 3000);
     return () => { clearInterval(a); clearInterval(b); };
   }, [refresh, refreshAudit]);
+
+  // Open the guided tour on the first visit, or whenever the link carries ?tur=1.
+  useEffect(() => {
+    let seen = false;
+    try { seen = localStorage.getItem("karina-tour-seen") === "1"; localStorage.setItem("karina-tour-seen", "1"); } catch { /* storage blocked: fine */ }
+    if (new URLSearchParams(window.location.search).has("tur") || !seen) setTourOpen(true);
+  }, []);
+
+  const tourCtx: TourCtx = {
+    call: api,
+    state: () => api("state"),
+    verify: async () => {
+      const r = await fetch("/api/karina/verify", { cache: "no-store" });
+      const v = (await r.json()) as Verify;
+      setVerify(v);
+      return v;
+    },
+    refresh: async () => { await refresh(); await refreshAudit(); },
+  };
+  const pc = (base: string, id: string) => (focus === id ? `${base} tour-focus` : base);
 
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -201,7 +224,8 @@ export default function Console() {
   const guarded = s.karinaEnabled;
 
   return (
-    <main className="shell">
+    <main className={tourOpen ? "shell shell-touring" : "shell"}>
+      <Tour ctx={tourCtx} open={tourOpen} onClose={() => setTourOpen(false)} onFocus={setFocus} />
       <header className="masthead">
         <div>
           <h1 className="wordmark">KARINA</h1>
@@ -210,6 +234,7 @@ export default function Console() {
           <div className="meta-row">
             <span className="chip" title="Model agen">model: {s.llm_model}</span>
             <Link className="link" href="/merchant">Lihat toko tiruan →</Link>
+            {!tourOpen && <button type="button" className="btn btn-tour" onClick={() => setTourOpen(true)}>▶ Tur terpandu</button>}
           </div>
         </div>
         <button
@@ -237,7 +262,7 @@ export default function Console() {
 
       <div className="desk">
         {/* 01 — instruction to mandate */}
-        <section className="panel span-5" aria-labelledby="h-instr">
+        <section className={pc("panel span-5", "h-instr")} aria-labelledby="h-instr">
           <PanelHead num="01" id="h-instr" title="Instruksi → Mandat" sub="Bahasa sehari-hari menjadi izin yang dapat diperiksa mesin." />
           <label htmlFor="instr" className="field-label">Apa yang ingin dibeli agen?</label>
           <textarea id="instr" rows={3} value={instruction} onChange={(e) => setInstruction(e.target.value)} />
@@ -271,7 +296,7 @@ export default function Console() {
         </section>
 
         {/* 02 — the signed mandate */}
-        <section className="panel span-7" aria-labelledby="h-mandate">
+        <section className={pc("panel span-7", "h-mandate")} aria-labelledby="h-mandate">
           <PanelHead num="02" id="h-mandate" title="Mandat aktif" sub="Satu-satunya hal yang boleh dibelanjakan agen." />
           {!m ? (
             <p className="empty">Belum ada mandat. Mulai dari langkah 01.</p>
@@ -301,7 +326,7 @@ export default function Console() {
         </section>
 
         {/* 03 — the agent */}
-        <section className="panel span-7" aria-labelledby="h-agent">
+        <section className={pc("panel span-7", "h-agent")} aria-labelledby="h-agent">
           <PanelHead num="03" id="h-agent" title="Agen belanja" sub="Model boleh merencanakan. Ia tidak memutuskan batas uang." />
           <div className="toolbar">
             <div>
@@ -339,7 +364,7 @@ export default function Console() {
         </section>
 
         {/* 04 — decisions */}
-        <section className="panel span-5" aria-labelledby="h-feed">
+        <section className={pc("panel span-5", "h-feed")} aria-labelledby="h-feed">
           <PanelHead num="04" id="h-feed" title="Keputusan" sub="Setiap permintaan bayar, dicap dengan alasannya." />
           {s.attempts.length === 0 ? <p className="empty">Belum ada permintaan pembayaran.</p> : (
             <ul className="feed">
@@ -374,7 +399,7 @@ export default function Console() {
         </section>
 
         {/* 05 — audit chain */}
-        <section className="panel span-12" aria-labelledby="h-audit">
+        <section className={pc("panel span-12", "h-audit")} aria-labelledby="h-audit">
           <PanelHead num="05" id="h-audit" title="Jejak audit" sub="Rantai hash di Postgres, bukan blockchain. Ubah satu baris, verifikasi menunjuk baris itu." />
           <div className="verify">
             <button className="btn btn-primary" onClick={async () => { const r = await fetch("/api/karina/verify", { cache: "no-store" }); setVerify(await r.json()); }}>Verifikasi rantai</button>

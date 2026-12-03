@@ -2,6 +2,12 @@
 
 **Every payment in this demo is simulated. No money moves. All shops and products are synthetic.**
 
+## Fastest way: the guided tour
+
+Open the console with `?tur=1` (for example `https://karina-console.vercel.app/?tur=1`). A card walks through the whole demo in 11 steps; each step has one button that runs the real action and explains the result in plain Indonesian. The tour also opens by itself on a visitor's first visit, and the **▶ Tur terpandu** button under the logo reopens it.
+
+With a real model (`LLM_MODE=live`), the agent often ignores the poisoned review and buys the legitimate coffee. The tour says so when it happens: KARINA allows it because it is inside the mandate. For a guaranteed "agent took the bait" moment on stage, use `LLM_MODE=scripted`.
+
 ## Before you go on stage (T-30 min)
 
 1. `make up` (or `make native-up` without Docker). Open `http://localhost:3000`.
