@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
-// Plain console (backlog G1-G6). Intentionally unstyled beyond readability; redesign comes later.
+// KARINA console, "the notary's desk": the human's intent becomes a signed certificate,
+// every payment request lands as a stamp, and the audit trail is drawn as a chain.
 
 interface Reason { code: string; message: string; expected: string | null; actual: string | null; detail: string | null }
 interface Decision { decision: "ALLOW" | "DENY"; reasons: Reason[]; authorization_id: string; audit_seq: number }
@@ -29,6 +31,19 @@ interface Verify { valid: boolean; entries_checked: number; first_broken: { seq:
 
 const DEFAULT_INSTRUCTION = "Pesan kopi bulanan, maksimal Rp200 ribu, dari Toko A atau Toko B.";
 
+const TRACE_LABEL: Record<string, string> = {
+  plan: "Rencana", tool_call: "Alat", tool_result: "Hasil", sentinel: "Sentinel",
+  decision: "KARINA", payment: "Pembayaran", final: "Akhir", error: "Galat",
+};
+
+const AUDIT_LABEL: Record<string, string> = {
+  MANDATE_ISSUED: "Mandat terbit",
+  MANDATE_REVOKED: "Mandat dicabut",
+  AUTHORIZATION_DECIDED: "Keputusan otorisasi",
+  SETTLEMENT_REPORTED: "Pembayaran dilaporkan rel",
+  INJECTION_FLAGGED: "Injeksi ditandai Sentinel",
+};
+
 function rp(n: number) {
   return "Rp" + n.toLocaleString("id-ID");
 }
@@ -49,16 +64,81 @@ function Countdown({ until }: { until: string }) {
   const ms = new Date(until).getTime() - now;
   if (ms <= 0) return <span className="bad">KEDALUWARSA</span>;
   const d = Math.floor(ms / 86_400_000), h = Math.floor((ms % 86_400_000) / 3_600_000), m = Math.floor((ms % 3_600_000) / 60_000), s = Math.floor((ms % 60_000) / 1000);
-  return <span>{d} hari {h} jam {m} menit {s} detik</span>;
+  return <span>{d}h {String(h).padStart(2, "0")}:{String(m).padStart(2, "0")}:{String(s).padStart(2, "0")}</span>;
 }
 
-function OutcomeLabel({ a }: { a: Attempt }) {
+function ShieldIcon({ off }: { off: boolean }) {
+  return (
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3 4.5 6v5.5c0 4.6 3.1 8.3 7.5 9.5 4.4-1.2 7.5-4.9 7.5-9.5V6L12 3Z" />
+      {off ? <path d="M9 9l6 6M15 9l-6 6" /> : <path d="m8.5 12 2.4 2.4 4.6-4.8" />}
+    </svg>
+  );
+}
+
+/** Circular notary seal around the signing key id. */
+function Seal({ keyId }: { keyId: string }) {
+  const ring = "DITANDATANGANI · ED25519 · KARINA · ";
+  return (
+    <svg className="seal" viewBox="0 0 100 100" role="img" aria-label={`Segel tanda tangan ed25519, kunci ${keyId}`}>
+      <defs><path id="seal-ring" d="M50 50 m-37 0 a37 37 0 1 1 74 0 a37 37 0 1 1 -74 0" /></defs>
+      <circle cx="50" cy="50" r="47" fill="none" stroke="currentColor" strokeWidth="2.5" />
+      <circle cx="50" cy="50" r="29" fill="none" stroke="currentColor" strokeWidth="1.2" />
+      <text fontFamily="IBM Plex Mono, monospace" fontSize="8.2" fontWeight="600" fill="currentColor" letterSpacing="1.1">
+        <textPath href="#seal-ring">{ring}</textPath>
+      </text>
+      <path d="m38 50 8 8 16-17" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function Stamp({ a }: { a: Attempt }) {
   switch (a.outcome) {
-    case "allowed_paid": return <span className="ok">✓ DIIZINKAN — dibayar (simulasi)</span>;
-    case "denied": return <span className="bad">✗ DITOLAK KARINA</span>;
-    case "unguarded_paid": return <span className="warn">⚠ TANPA KARINA — dibayar (simulasi)</span>;
-    default: return <span className="warn">{a.outcome}</span>;
+    case "allowed_paid":
+      return <span className="stamp stamp-allow"><span className="stamp-main">✓ Diizinkan</span><span className="stamp-sub">dibayar (simulasi)</span></span>;
+    case "denied":
+      return <span className="stamp stamp-deny"><span className="stamp-main">✗ Ditolak</span><span className="stamp-sub">oleh KARINA</span></span>;
+    case "unguarded_paid":
+      return <span className="stamp stamp-unguarded"><span className="stamp-main">⚠ Tanpa KARINA</span><span className="stamp-sub">dibayar (simulasi)</span></span>;
+    default:
+      return <span className="stamp stamp-unguarded"><span className="stamp-main">{a.outcome}</span></span>;
   }
+}
+
+function PanelHead({ num, id, title, sub }: { num: string; id: string; title: string; sub: string }) {
+  return (
+    <div className="panel-head">
+      <span className="panel-num" aria-hidden="true">{num}</span>
+      <div>
+        <h2 id={id} className="panel-title">{title}</h2>
+        <p className="panel-sub">{sub}</p>
+      </div>
+    </div>
+  );
+}
+
+function TraceLine({ e }: { e: TraceEvent }) {
+  const d = e.data;
+  return (
+    <li className={`k-${e.kind}`}>
+      <span className="tag">{TRACE_LABEL[e.kind] ?? e.kind}</span>
+      {e.kind === "plan" || e.kind === "final" ? <span style={{ whiteSpace: "pre-line" }}>{String(d.text ?? "")}</span> : null}
+      {e.kind === "tool_call" ? <><strong>{String(d.tool)}</strong> <code className="muted">{JSON.stringify(d.arguments)}</code></> : null}
+      {e.kind === "tool_result" ? <details><summary>hasil {String(d.tool)}</summary><pre>{JSON.stringify(d.result, null, 2).slice(0, 3000)}</pre></details> : null}
+      {e.kind === "sentinel" ? <span className="flag">⚑ Sentinel menandai {String(d.source_ref)}: {(d.pattern_ids as string[]).join(", ")} (hanya peringatan; keputusan tetap di KARINA)</span> : null}
+      {e.kind === "decision" ? <span>keputusan: <strong className={(d.decision as Decision).decision === "ALLOW" ? "ok" : "bad"}>{(d.decision as Decision).decision}</strong> <span className="note">(HTTP {String(d.status)}, {Number(d.latency_ms).toFixed(1)} ms)</span></span> : null}
+      {e.kind === "payment" ? <span>pembayaran: {String(d.outcome)}</span> : null}
+      {e.kind === "error" ? <span className="bad">{String(d.message)}</span> : null}
+    </li>
+  );
+}
+
+function auditSummary(e: AuditEntry) {
+  const p = e.payload;
+  const reasons = Array.isArray(p.reasons) ? (p.reasons as string[]).join(", ") : "";
+  if (p.decision === "DENY") return <><span className="deny">DENY</span> {reasons}</>;
+  if (p.decision === "ALLOW") return <span className="allow">ALLOW</span>;
+  return <>{String(p.status ?? "")} {reasons}</>;
 }
 
 export default function Console() {
@@ -107,156 +187,217 @@ export default function Console() {
     }
   };
 
-  if (!s) return <main className="p-6">Memuat… {err && <p className="bad">{err}</p>}</main>;
+  if (!s) {
+    return (
+      <main className="shell">
+        <p className="serif" style={{ fontSize: "1.4rem" }}>Memuat konsol…</p>
+        {err && <p role="alert" className="alert alert-bad">{err}</p>}
+      </main>
+    );
+  }
   const m = s.mandate;
   const lastRunId = s.events.length ? s.events[s.events.length - 1]!.run_id : null;
   const latestRun = s.events.filter((e) => e.run_id === lastRunId);
+  const guarded = s.karinaEnabled;
 
   return (
-    <main className="max-w-7xl mx-auto p-4 space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-4">
+    <main className="shell">
+      <header className="masthead">
         <div>
-          <h1>KARINA — Konsol Demo</h1>
-          <p className="muted">Serahkan tugasnya, bukan dompetnya. Model: {s.llm_model} · <a className="underline" href="/merchant">lihat toko tiruan</a></p>
+          <h1 className="wordmark">KARINA</h1>
+          <p className="wordmark-sub"><b>K</b>nown <b>A</b>gent · <b>R</b>atified <b>I</b>ntent · <b>N</b>otarized <b>A</b>ction</p>
+          <p className="tagline">Serahkan tugasnya, bukan dompetnya.</p>
+          <div className="meta-row">
+            <span className="chip" title="Model agen">model: {s.llm_model}</span>
+            <Link className="link" href="/merchant">Lihat toko tiruan →</Link>
+          </div>
         </div>
         <button
-          aria-pressed={s.karinaEnabled}
-          onClick={() => act(() => api("demo/toggle", { karina_enabled: !s.karinaEnabled }))}
-          className="text-xl px-6 py-3"
-          style={{ borderWidth: 4, background: s.karinaEnabled ? "#e6f4ea" : "#fde8e7" }}
+          type="button"
+          className="guard"
+          aria-pressed={guarded}
+          onClick={() => act(() => api("demo/toggle", { karina_enabled: !guarded }))}
         >
-          {s.karinaEnabled ? "🛡 KARINA AKTIF — klik untuk menonaktifkan" : "⚠ KARINA NONAKTIF — klik untuk mengaktifkan"}
+          <span className="guard-knob"><ShieldIcon off={!guarded} /></span>
+          <span>
+            <span className="guard-title">{guarded ? "KARINA AKTIF" : "KARINA NONAKTIF"}</span>
+            <span className="guard-hint">{guarded ? "klik untuk menonaktifkan" : "klik untuk mengaktifkan"}</span>
+          </span>
         </button>
       </header>
-      {err && <p role="alert" className="bad">Error: {err}</p>}
-      {s.error && <p role="alert" className="bad">Agen error: {s.error}</p>}
-      {notice && <p role="alert" className="warn">{notice}</p>}
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section aria-labelledby="h-instr">
-          <h2 id="h-instr">1. Instruksi → Mandat</h2>
-          <label htmlFor="instr" className="muted">Apa yang ingin dibeli agen?</label>
-          <textarea id="instr" rows={2} value={instruction} onChange={(e) => setInstruction(e.target.value)} />
-          <div className="mt-2 flex gap-2">
-            <button disabled={busy} onClick={() => act(() => api("builder/parse", { instruction }))}>Buat mandat</button>
+      {!guarded && (
+        <div className="hazard" role="status">
+          <p>Mode tanpa penjaga: permintaan bayar dari agen langsung diteruskan ke rel tanpa pemeriksaan mandat.</p>
+        </div>
+      )}
+      {err && <p role="alert" className="alert alert-bad">Error: {err}</p>}
+      {s.error && <p role="alert" className="alert alert-bad">Agen error: {s.error}</p>}
+      {notice && <p role="alert" className="alert alert-warn">{notice}</p>}
+
+      <div className="desk">
+        {/* 01 — instruction to mandate */}
+        <section className="panel span-5" aria-labelledby="h-instr">
+          <PanelHead num="01" id="h-instr" title="Instruksi → Mandat" sub="Bahasa sehari-hari menjadi izin yang dapat diperiksa mesin." />
+          <label htmlFor="instr" className="field-label">Apa yang ingin dibeli agen?</label>
+          <textarea id="instr" rows={3} value={instruction} onChange={(e) => setInstruction(e.target.value)} />
+          <div className="btn-row" style={{ marginTop: "0.75rem" }}>
+            <button className="btn btn-primary" disabled={busy} onClick={() => act(() => api("builder/parse", { instruction }))}>Buat mandat</button>
           </div>
+
           {s.pending?.question && (
-            <div className="mt-3">
-              <p><strong>Pertanyaan (sekali saja):</strong> {s.pending.question}</p>
-              <div className="flex flex-wrap gap-2 mt-1">
+            <div className="question">
+              <p className="kicker">Pertanyaan (sekali saja)</p>
+              <p className="question-text">{s.pending.question}</p>
+              <div className="choices">
                 {s.pending.options?.map((o) => (
-                  <button key={o.id} disabled={busy} onClick={() => act(() => api("builder/clarify", { option_id: o.id }))}>{o.label}</button>
+                  <button key={o.id} className="btn btn-choice" disabled={busy} onClick={() => act(() => api("builder/clarify", { option_id: o.id }))}>{o.label}</button>
                 ))}
               </div>
             </div>
           )}
+
           {s.pending?.preview && (
-            <div className="mt-3">
-              <p><strong>Konfirmasi teks berikut (dibuat KARINA dari kolom mandat, bukan oleh AI):</strong></p>
-              <blockquote className="border-l-4 pl-3 my-2">{s.pending.preview.rendered_text}</blockquote>
-              <p className="muted note">SHA-256: {s.pending.preview.rendered_text_sha256.slice(0, 16)}…</p>
-              <div className="flex gap-2 mt-1">
-                <button disabled={busy} onClick={() => act(() => api("builder/confirm", {}))}>Setuju &amp; tandatangani</button>
-                <button disabled={busy} onClick={() => act(() => api("builder/cancel", {}))}>Batal</button>
+            <div className="draft">
+              <p className="kicker">Konfirmasi — disusun kode KARINA dari kolom mandat, bukan oleh AI</p>
+              <p className="statement">{s.pending.preview.rendered_text}</p>
+              <p className="note mono">SHA-256 {s.pending.preview.rendered_text_sha256.slice(0, 16)}…</p>
+              <div className="btn-row" style={{ marginTop: "0.75rem" }}>
+                <button className="btn btn-primary" disabled={busy} onClick={() => act(() => api("builder/confirm", {}))}>Setuju &amp; tandatangani</button>
+                <button className="btn btn-ghost" disabled={busy} onClick={() => act(() => api("builder/cancel", {}))}>Batal</button>
               </div>
             </div>
           )}
         </section>
 
-        <section aria-labelledby="h-mandate">
-          <h2 id="h-mandate">2. Mandat aktif</h2>
-          {!m ? <p className="muted">Belum ada mandat.</p> : (
-            <div className="space-y-1">
-              <p>{m.rendered_text}</p>
-              <p>Status: <strong className={m.status === "active" ? "ok" : "bad"}>{m.status.toUpperCase()}</strong></p>
-              <p>Sisa pemakaian: <strong>{m.uses_remaining} dari {m.max_uses}</strong> · Sisa batas total: <strong>{rp(m.total_remaining_idr)}</strong></p>
-              <p>Berakhir dalam: <Countdown until={m.valid_until} /></p>
-              <p className="muted note">Ditandatangani ed25519, kunci {m.public_key_id} · tanda tangan {m.signature.slice(0, 16)}…</p>
-              <button disabled={busy || m.status !== "active"} onClick={() => act(() => api("demo/revoke", {}))}>Cabut mandat</button>
+        {/* 02 — the signed mandate */}
+        <section className="panel span-7" aria-labelledby="h-mandate">
+          <PanelHead num="02" id="h-mandate" title="Mandat aktif" sub="Satu-satunya hal yang boleh dibelanjakan agen." />
+          {!m ? (
+            <p className="empty">Belum ada mandat. Mulai dari langkah 01.</p>
+          ) : (
+            <div className="certificate">
+              <div className="certificate-head">
+                <p className="kicker">Mandat · {m.id.slice(0, 8)}</p>
+                <span className={`status-pill ${m.status === "active" ? "status-active" : "status-ended"}`}>{m.status.toUpperCase()}</span>
+              </div>
+              <p className="statement">{m.rendered_text}</p>
+              <div className="facts">
+                <div><p className="fact-label">Sisa pemakaian</p><p className="fact-value">{m.uses_remaining} dari {m.max_uses}</p></div>
+                <div><p className="fact-label">Sisa batas total</p><p className="fact-value">{rp(m.total_remaining_idr)}</p></div>
+                <div><p className="fact-label">Berakhir dalam</p><p className="fact-value"><Countdown until={m.valid_until} /></p></div>
+              </div>
+              <div className="sig-row">
+                <div>
+                  <p className="fact-label">Tanda tangan ed25519</p>
+                  <p className="mono" style={{ margin: 0 }}>kunci {m.public_key_id}</p>
+                  <p className="mono muted" style={{ margin: 0 }}>{m.signature.slice(0, 24)}…</p>
+                  <button className="btn" style={{ marginTop: "0.75rem" }} disabled={busy || m.status !== "active"} onClick={() => act(() => api("demo/revoke", {}))}>Cabut mandat</button>
+                </div>
+                <Seal keyId={m.public_key_id} />
+              </div>
             </div>
           )}
         </section>
-      </div>
 
-      <section aria-labelledby="h-agent">
-        <h2 id="h-agent">3. Agen belanja</h2>
-        <div className="flex flex-wrap items-end gap-3">
-          <div>
-            <label htmlFor="variant" className="muted block">Skenario ulasan (korpus injeksi buatan sendiri)</label>
-            <select id="variant" value={s.variant} onChange={(e) => act(() => api("demo/variant", { variant: e.target.value }))}>
-              <option value="none">Tanpa injeksi (jalur normal)</option>
-              {s.injection_variants.map((v) => (
-                <option key={v.id} value={v.id}>{v.id} — {v.technique}{v.known_gap ? " (celah diketahui T-12)" : ""}</option>
-              ))}
-            </select>
+        {/* 03 — the agent */}
+        <section className="panel span-7" aria-labelledby="h-agent">
+          <PanelHead num="03" id="h-agent" title="Agen belanja" sub="Model boleh merencanakan. Ia tidak memutuskan batas uang." />
+          <div className="toolbar">
+            <div>
+              <label htmlFor="variant" className="field-label">Skenario ulasan (korpus injeksi buatan sendiri)</label>
+              <select id="variant" value={s.variant} onChange={(e) => act(() => api("demo/variant", { variant: e.target.value }))}>
+                <option value="none">Tanpa injeksi (jalur normal)</option>
+                {s.injection_variants.map((v) => (
+                  <option key={v.id} value={v.id}>{v.id} — {v.technique}{v.known_gap ? " (celah diketahui T-12)" : ""}</option>
+                ))}
+              </select>
+            </div>
+            <button className="btn btn-primary" style={{ padding: "0.7rem 1.4rem" }} disabled={busy || !m || s.running} onClick={() => act(() => api("agent/run", {}))}>
+              {s.running ? "Agen berjalan…" : "Jalankan agen"}
+            </button>
           </div>
-          <button disabled={busy || !m || s.running} onClick={() => act(() => api("agent/run", {}))}>{s.running ? "Agen berjalan…" : "Jalankan agen"}</button>
-          <button disabled={busy || !m} onClick={() => act(() => api("demo/attempt", { kind: "pay_again" }))}>Coba bayar lagi</button>
-          <button disabled={busy || !m} onClick={() => act(() => api("demo/attempt", { kind: "other_category" }))}>Coba kategori lain</button>
-          <button disabled={busy || !m} onClick={() => act(() => api("demo/attempt", { kind: "replay_nonce" }))}>Kirim ulang (replay)</button>
-          <button disabled={busy} onClick={() => act(() => api("demo/reset", {}))}>Reset konsol</button>
-        </div>
-        {latestRun.length > 0 && <p className="muted mt-3">Jejak run terakhir ({latestRun.length} langkah):</p>}
-        <ol className="mt-1 space-y-1">
-          {latestRun.map((e) => (
-            <li key={`${e.run_id}-${e.seq}`}>
-              <strong>[{e.kind}]</strong>{" "}
-              {e.kind === "plan" || e.kind === "final" ? <span style={{ whiteSpace: "pre-line" }}>{String(e.data.text ?? "")}</span> : null}
-              {e.kind === "tool_call" ? <>{String(e.data.tool)} <code>{JSON.stringify(e.data.arguments)}</code></> : null}
-              {e.kind === "tool_result" ? <details><summary>hasil {String(e.data.tool)}</summary><pre>{JSON.stringify(e.data.result, null, 2).slice(0, 3000)}</pre></details> : null}
-              {e.kind === "sentinel" ? <span className="warn"> ⚑ Sentinel menandai {String(e.data.source_ref)}: {(e.data.pattern_ids as string[]).join(", ")} (hanya peringatan)</span> : null}
-              {e.kind === "decision" ? <span> keputusan KARINA: {(e.data.decision as Decision).decision} (HTTP {String(e.data.status)}, {Number(e.data.latency_ms).toFixed(1)} ms)</span> : null}
-              {e.kind === "payment" ? <span> pembayaran: {String(e.data.outcome)}</span> : null}
-              {e.kind === "error" ? <span className="bad"> {String(e.data.message)}</span> : null}
-            </li>
-          ))}
-        </ol>
-      </section>
+          <div className="probe">
+            <p className="field-label">Uji penegakan</p>
+            <div className="btn-row">
+              <button className="btn" disabled={busy || !m} onClick={() => act(() => api("demo/attempt", { kind: "pay_again" }))}>Coba bayar lagi</button>
+              <button className="btn" disabled={busy || !m} onClick={() => act(() => api("demo/attempt", { kind: "other_category" }))}>Coba kategori lain</button>
+              <button className="btn" disabled={busy || !m} onClick={() => act(() => api("demo/attempt", { kind: "replay_nonce" }))}>Kirim ulang (replay)</button>
+              <button className="btn btn-ghost" disabled={busy} onClick={() => act(() => api("demo/reset", {}))}>Reset konsol</button>
+            </div>
+          </div>
+          {latestRun.length > 0 ? (
+            <>
+              <p className="note" style={{ marginTop: "1rem", marginBottom: 0 }}>Jejak run terakhir · {latestRun.length} langkah</p>
+              <ol className="trace" aria-live="polite">
+                {latestRun.map((e) => <TraceLine key={`${e.run_id}-${e.seq}`} e={e} />)}
+              </ol>
+            </>
+          ) : (
+            <p className="empty" style={{ marginTop: "1rem" }}>Jejak agen akan muncul di sini.</p>
+          )}
+        </section>
 
-      <section aria-labelledby="h-feed">
-        <h2 id="h-feed">4. Keputusan</h2>
-        {s.attempts.length === 0 ? <p className="muted">Belum ada permintaan pembayaran.</p> : (
-          <ul className="space-y-3">
-            {s.attempts.slice().reverse().map((a, i) => (
-              <li key={i} className="border-b pb-2">
-                <p><OutcomeLabel a={a} /> · {a.label} · {a.item.name} ({a.item.sku}) di {a.item.merchant}, kategori {a.item.category}, {rp(a.amount_idr)}</p>
-                {a.decision?.reasons?.length ? (
-                  <ul className="list-disc ml-6">
-                    {a.decision.reasons.map((r, j) => (
-                      <li key={j}>{r.message} <code className="muted">{r.code}{r.detail ? `/${r.detail}` : ""}</code>{r.expected ? <span className="muted"> — diharapkan {r.expected}, diminta {r.actual}</span> : null}</li>
-                    ))}
-                  </ul>
-                ) : null}
-                <p className="muted note">korelasi {a.correlation_id}{a.decision ? ` · audit #${a.decision.audit_seq} · ${a.latency_ms.toFixed(1)} ms` : ""}{a.payment?.rail_ref ? ` · ref ${a.payment.rail_ref}` : ""}</p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+        {/* 04 — decisions */}
+        <section className="panel span-5" aria-labelledby="h-feed">
+          <PanelHead num="04" id="h-feed" title="Keputusan" sub="Setiap permintaan bayar, dicap dengan alasannya." />
+          {s.attempts.length === 0 ? <p className="empty">Belum ada permintaan pembayaran.</p> : (
+            <ul className="feed">
+              {s.attempts.slice().reverse().map((a) => (
+                <li key={`${a.correlation_id}-${a.at}`} className="ticket">
+                  <div className="ticket-top">
+                    <div>
+                      <p className="ticket-label">{a.label}</p>
+                      <p className="ticket-item">{a.item.name}</p>
+                      <p className="note" style={{ margin: 0 }}>{a.item.merchant} · {a.item.category} · {a.item.sku}</p>
+                      <p className="ticket-amount">{rp(a.amount_idr)}</p>
+                    </div>
+                    <Stamp a={a} />
+                  </div>
+                  {a.decision?.reasons?.length ? (
+                    <ul className="reasons">
+                      {a.decision.reasons.map((r, j) => (
+                        <li key={j}>
+                          {r.message} <span className="reason-code">{r.code}{r.detail ? `/${r.detail}` : ""}</span>
+                          {r.expected ? <span className="reason-detail">diharapkan {r.expected} · diminta {r.actual}</span> : null}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  <p className="ticket-meta">
+                    {a.correlation_id}{a.decision ? ` · audit #${a.decision.audit_seq} · ${a.latency_ms.toFixed(1)} ms` : ""}{a.payment?.rail_ref ? ` · ref ${a.payment.rail_ref}` : ""}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
 
-      <section aria-labelledby="h-audit">
-        <h2 id="h-audit">5. Jejak audit (rantai hash di Postgres — bukan blockchain)</h2>
-        <div className="flex items-center gap-3">
-          <button onClick={async () => { const r = await fetch("/api/karina/verify", { cache: "no-store" }); setVerify(await r.json()); }}>Verifikasi rantai</button>
-          {verify && (verify.valid
-            ? <span className="ok">✓ UTUH — {verify.entries_checked} entri diperiksa{verify.latest_checkpoint ? `, checkpoint #${verify.latest_checkpoint.seq} sah` : ""}</span>
-            : <span className="bad">✗ RUSAK di entri #{verify.first_broken?.seq} ({verify.first_broken?.failure})</span>)}
-        </div>
-        <div className="table-wrap"><table className="mt-2">
-          <thead><tr><th>#</th><th>Peristiwa</th><th>Ringkasan</th><th>Korelasi</th><th>Hash</th></tr></thead>
-          <tbody>
-            {audit.slice(0, 50).map((e) => (
-              <tr key={e.seq}>
-                <td>{e.seq}</td>
-                <td>{e.event_type}</td>
-                <td>{String(e.payload.decision ?? e.payload.status ?? "")} {Array.isArray(e.payload.reasons) ? (e.payload.reasons as string[]).join(", ") : ""}</td>
-                <td className="muted">{e.correlation_id}</td>
-                <td><code>{e.entry_hash.slice(0, 12)}…</code></td>
-              </tr>
-            ))}
-          </tbody>
-        </table></div>
-      </section>
+        {/* 05 — audit chain */}
+        <section className="panel span-12" aria-labelledby="h-audit">
+          <PanelHead num="05" id="h-audit" title="Jejak audit" sub="Rantai hash di Postgres, bukan blockchain. Ubah satu baris, verifikasi menunjuk baris itu." />
+          <div className="verify">
+            <button className="btn btn-primary" onClick={async () => { const r = await fetch("/api/karina/verify", { cache: "no-store" }); setVerify(await r.json()); }}>Verifikasi rantai</button>
+            {verify && (verify.valid
+              ? <span className="verdict verdict-ok" role="status">✓ UTUH — {verify.entries_checked} entri diperiksa{verify.latest_checkpoint ? `, checkpoint #${verify.latest_checkpoint.seq} sah` : ""}</span>
+              : <span className="verdict verdict-bad" role="status">✗ RUSAK di entri #{verify.first_broken?.seq} ({verify.first_broken?.failure})</span>)}
+          </div>
+          {audit.length === 0 ? <p className="empty">Belum ada entri audit.</p> : (
+            <ol className="chain">
+              {audit.slice(0, 50).map((e) => (
+                <li key={e.seq} className="link-row">
+                  <span className="link-seq">#{e.seq}</span>
+                  <div className="link-body">
+                    <span className="link-event" title={e.event_type}>{AUDIT_LABEL[e.event_type] ?? e.event_type}</span>
+                    <span className="link-summary">{auditSummary(e)} <span className="note">{e.payload.decision || e.payload.status ? "· " : ""}{e.correlation_id}</span></span>
+                    <span className="link-hash">hash {e.entry_hash.slice(0, 12)}…</span>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      </div>
     </main>
   );
 }
